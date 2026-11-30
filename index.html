@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>Cá Voi Xanh - Sẵn Hũ</title>
+<title>Cá Voi Xanh - Tài Xỉu</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;800;900&display=swap" rel="stylesheet">
@@ -372,6 +372,42 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #rib b.kq{font-size:clamp(22px,7vw,30px);letter-spacing:1.5px;white-space:nowrap;font-weight:900;filter:drop-shadow(0 1px 0 #6b3a00) drop-shadow(0 2px 0 #3a1800) drop-shadow(0 0 9px #ffc83acc)}
 #rib small.kq{font-size:clamp(11px,3.4vw,14px);letter-spacing:4px;margin-top:4px;font-weight:900;filter:drop-shadow(0 1px 0 #5a2c00) drop-shadow(0 0 6px #ffc83a99)}
 #brand{width:min(88%,360px)}
+
+/* ===== v9: bàn đỏ viền vàng như ảnh mẫu, thần tài, 8 nút ===== */
+#ttl{margin-top:2px}#god{position:relative;width:104px;height:96px;margin:0 auto}
+#god svg{position:relative;z-index:2;width:100%;height:100%;overflow:visible;transform-origin:50% 100%;animation:gs 2.6s ease-in-out infinite;filter:drop-shadow(0 3px 5px #000a)}
+@keyframes gs{0%,100%{rotate:-4deg}50%{rotate:4deg}}
+#god .arm{transform-box:fill-box;transform-origin:0% 100%;animation:wv .7s ease-in-out infinite alternate}
+@keyframes wv{from{rotate:-14deg}to{rotate:16deg}}
+#god .halo{position:absolute;inset:-26px -34px -10px;border-radius:50%;z-index:0;background:radial-gradient(circle,#fff8c8dd 0,#ffc83a77 38%,#ff9a0022 62%,#0000 72%);animation:hl 2.2s ease-in-out infinite alternate}
+@keyframes hl{from{opacity:.55;scale:.94}to{opacity:1;scale:1.06}}
+#god .rays{position:absolute;inset:-34px -34px -22px;border-radius:50%;z-index:1;background:repeating-conic-gradient(from 0deg,#ffe98a55 0 7deg,#0000 7deg 22deg);-webkit-mask:radial-gradient(circle,#000 20%,#0000 68%);mask:radial-gradient(circle,#000 20%,#0000 68%);animation:spin 14s linear infinite,tw 1.6s ease-in-out infinite alternate}
+@keyframes tw{from{opacity:.35}to{opacity:.95}}
+#stage{margin-top:14px}
+#app #tbl{padding:0 40px 8px;border:2.5px solid #f4cf7a;background:radial-gradient(ellipse at 50% -10%,#e0525266,#0000 62%),linear-gradient(#a82828,#7c1717 55%,#560f10);box-shadow:0 12px 30px #000d,inset 0 0 0 4px #3a0808aa,inset 0 0 0 5px #f4cf7a66,inset 0 0 30px #000a,0 0 22px #ff5a3a33}
+#app #tbl::before{inset:9px;border:1.5px solid #ffffff2e}
+#app #sT h2,#app #sX h2{background:linear-gradient(#fff,#d4d8de 45%,#79808a 55%,#eceef2);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;text-shadow:none;filter:drop-shadow(0 2px 1px #000b)}
+#app .pool{color:#ffe08a;letter-spacing:0;text-shadow:0 1px 2px #000}
+#app #sT .cb:not(.sel):not(.placed),#app #sX .cb:not(.sel):not(.placed){background:linear-gradient(#ffc766,#f2891d 52%,#d06a0c);color:#fff;border-color:#ffe2a0;text-shadow:0 1px 2px #6a2c00;box-shadow:0 3px 0 #8a3f06,0 6px 10px #000a,inset 0 1px 0 #fff9}
+#app .pp{display:inline-flex;align-items:center;padding:1px 9px;border-radius:12px;background:#2a0808cc;border:1px solid #ffffff22;font-size:11px}
+[data-ph=bet] #core{background:radial-gradient(circle at 50% 40%,#fbfeff 0,#d4ecf6 55%,#8cc0d8 100%);box-shadow:0 0 0 3px #1a0a05,0 0 0 5px #f0c66a,0 0 22px #ff5ae6aa,0 0 26px #4fe3ffaa,inset 0 0 14px #5aa6c488}
+#core::before{background:conic-gradient(from 0deg,#ff4fd8,#4fe3ff 25%,#ff4fd8 50%,#4fe3ff 75%,#ff4fd8)!important;opacity:1}
+#core.hot::before{background:conic-gradient(from 0deg,#ff5a5a,#0000 25%,#ff5a5a 50%,#0000 75%,#ff5a5a)!important}
+[data-ph=bet] #cd{color:#d89a14;text-shadow:0 2px 0 #fff,0 3px 5px #0007;font-style:normal}
+[data-ph=bet] #cd small{color:#8a5a10}
+#app #stage .ico.r{width:36px;height:36px;border-radius:50%;overflow:hidden;color:#ffe9b0;border:1.5px solid #ffd98a;background:radial-gradient(circle at 38% 28%,#e0383f,#9b1018 58%,#5c070d);box-shadow:0 3px 7px #000b,inset 0 -6px 9px #4a0408aa,inset 0 0 0 1px #00000066;filter:none;opacity:1}
+#app #stage .ico.r svg{width:21px;height:21px}
+#app #stage .ico.p2{background:radial-gradient(circle at 38% 28%,#5ab4ff,#0b5ccf 58%,#06306f);color:#fff;border-color:#bfe0ff}
+#app #stage .ico.p1{left:56px;top:-16px;right:auto;bottom:auto}#app #stage .ico.p2{left:10px;top:12%;right:auto;bottom:auto}
+#app #stage .ico.p3{left:-8px;top:46%;right:auto;bottom:auto}#app #stage .ico.p4{left:12px;top:80%;right:auto;bottom:auto}
+#app #stage .ico.p5{right:56px;top:-16px;left:auto;bottom:auto}#app #stage .ico.p6{right:10px;top:12%;left:auto;bottom:auto}
+#app #stage .ico.p7{right:-8px;top:46%;left:auto;bottom:auto}#app #stage .ico.p8{right:12px;top:80%;left:auto;bottom:auto}
+#app #stage .p8 .sl{display:none}
+#app #stage .p8.auto .sl{display:block;position:absolute;left:12%;right:12%;top:calc(50% - 1.5px);height:3px;border-radius:2px;background:#fff;box-shadow:0 0 0 1.5px #5c070d;rotate:-45deg;z-index:5}
+#cl{height:210px;overflow:auto;background:#000a;border-radius:12px;padding:8px;font-size:12.5px;user-select:text;-webkit-user-select:text}#cl p{margin:3px 0;word-break:break-word}#cl b{color:#ffd45a}
+#ci{display:flex;gap:8px;margin-top:8px}#cin{flex:1;min-width:0;height:36px;border-radius:12px;border:1.5px solid #f0c66a88;background:#000c;color:#fff;padding:0 10px;font:inherit;font-size:16px;user-select:text;-webkit-user-select:text}
+#csd{padding:0 16px;border-radius:12px;background:linear-gradient(#ffe48a,#e8a826);color:#4a2400;font-weight:900}
+@media(max-height:720px){#god{height:76px;width:84px}#brand{width:70%}}
 </style>
 </head>
 <body>
@@ -379,15 +415,17 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
  <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="gg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6c9"/><stop offset=".5" stop-color="#ffd45a"/><stop offset="1" stop-color="#d9921a"/></linearGradient></defs></svg>
  <div id="bg"></div><div id="girl"></div>
  <div id="top"><div id="bal"><i>$</i><span id="balv">0</span></div><div id="sid"></div><button class="ib" id="mus" data-ic="note" aria-label="Nhạc"></button></div>
- <div id="brand"><span class="cr" data-ic="crown"></span><div id="rib"><b class="kq">CÁ VOI XANH</b><small class="kq">★ SẴN HŨ ★</small></div></div>
- <div id="ttl"><b class="gd">TÀI XỈU</b><div id="jpbar"><span data-ic="crown"></span><b id="potv" class="gd">0</b><small id="potadd"></small></div></div>
+ <div id="brand"><span class="cr" data-ic="crown"></span><div id="rib"><b class="kq">CÁ VOI XANH</b><small class="kq">★ TÀI XỈU ★</small></div></div>
+ <div id="ttl"><div id="god"><i class="halo"></i><i class="rays"></i><svg viewBox="0 0 120 120"><path d="M22 120c0-28 15-42 38-42s38 14 38 42z" fill="#c8102e" stroke="#ffd45a" stroke-width="2"/><path d="M60 80v40" stroke="#ffd45a" stroke-width="3"/><rect x="25" y="34" width="14" height="5" rx="2.5" fill="#ffd45a"/><rect x="81" y="34" width="14" height="5" rx="2.5" fill="#ffd45a"/><circle cx="60" cy="54" r="21" fill="#ffd9b0"/><path d="M40 58c2 20 11 27 20 27s18-7 20-27c-6 8-12 11-20 11s-14-3-20-11z" fill="#fff"/><path d="M52 61q8 9 16 0z" fill="#8a1414"/><path d="M48 49q3-3 6 0M66 49q3-3 6 0" stroke="#4a2a10" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="47" cy="57" r="3.5" fill="#ff9a8a" opacity=".6"/><circle cx="73" cy="57" r="3.5" fill="#ff9a8a" opacity=".6"/><path d="M38 42c0-15 10-24 22-24s22 9 22 24z" fill="#c8102e" stroke="#ffd45a" stroke-width="2"/><rect x="34" y="40" width="52" height="6" rx="3" fill="#ffd45a"/><circle cx="60" cy="22" r="4.5" fill="#ffd45a"/><g class="arm"><path d="M84 92q22-8 27-36" stroke="#c8102e" stroke-width="11" stroke-linecap="round" fill="none"/><circle cx="111" cy="52" r="7" fill="#ffd9b0"/></g></svg></div></div>
  <div id="stage">
-  <button class="ib ico a" data-md="top" data-ic="trophy" aria-label="Cao thủ"></button>
-  <button class="ib ico b" data-md="rule" data-ic="help" aria-label="Thể lệ"></button>
-  <button class="ib ico c" data-md="hist" data-ic="clock" aria-label="Lịch sử"></button>
-  <button class="ib ico f" id="lamp" data-ic="bulb" aria-label="Sáng/Tối"></button>
-  <button class="ib ico e man" id="hnd" data-ic="hand" aria-label="Bàn tay"></button>
-  <button class="ib ico d" data-md="cau" data-ic="chart" aria-label="Soi cầu"></button>
+  <button class="ib ico r p1" data-md="hist" data-ic="info" aria-label="Lịch sử cược"></button>
+  <button class="ib ico r p2" data-md="cau" data-ic="chart" aria-label="Xem cầu"></button>
+  <button class="ib ico r p3" data-md="rule" data-ic="help" aria-label="Cách chơi"></button>
+  <button class="ib ico r p4" data-md="ses" data-ic="clock" aria-label="Xem phiên"></button>
+  <button class="ib ico r p5" id="cls" data-ic="close" aria-label="Đóng"></button>
+  <button class="ib ico r p6" data-md="top" data-ic="trophy" aria-label="Xếp hạng"></button>
+  <button class="ib ico r p7" data-md="chat" data-ic="chat" aria-label="Chat"></button>
+  <button class="ib ico r p8 man" id="hnd" data-ic="hand" aria-label="Bàn tay"></button>
   <div id="tbl">
    <div id="num"></div>
    <div class="side" id="sT"><h2>TÀI</h2><div class="pool" id="pt">0</div><button class="cb" id="bt">CƯỢC</button><div class="pp" id="ct"></div></div>
@@ -444,6 +482,10 @@ const IC2={
  bulb:sf('<path d="M12 5.6a5.2 5.2 0 0 0-3.1 9.4c.5.4.8.9.8 1.5v.5h4.6v-.5c0-.6.3-1.1.8-1.5A5.2 5.2 0 0 0 12 5.6z"/><rect x="9.7" y="18.2" width="4.6" height="1.9" rx=".95"/><path d="M12 1.6v2.2M4.9 4.4l1.5 1.5M19.1 4.4l-1.5 1.5M2.2 10.6h2.2M19.6 10.6h2.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'),
  hand:sf('<rect x="6.6" y="4.4" width="2.7" height="9.6" rx="1.35"/><rect x="9.9" y="2.4" width="2.7" height="11.6" rx="1.35"/><rect x="13.2" y="3.4" width="2.7" height="10.6" rx="1.35"/><rect x="16.5" y="6" width="2.6" height="8.4" rx="1.3"/><path d="M6.6 11.2v2.6l-1.9-2.1a1.65 1.65 0 0 0-2.4 2.2l3.4 4.4A7 7 0 0 0 11.2 21h1.4a6.5 6.5 0 0 0 6.5-6.5v-3.3z"/>')};
 Object.assign(IC,IC2);
+Object.assign(IC,{info:sf('<rect x="10.4" y="9.6" width="3.2" height="10" rx="1.6"/><circle cx="12" cy="5.8" r="2"/>'),
+ close:sf('<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>'),
+ chat:sf('<path d="M3.5 4.5h17v12h-9l-5 4v-4h-3z"/><circle cx="8" cy="10.5" r="1.4" fill="#5c070d"/><circle cx="12" cy="10.5" r="1.4" fill="#5c070d"/><circle cx="16" cy="10.5" r="1.4" fill="#5c070d"/>')});
+IC.chart=sf('<rect x="4" y="12" width="3.4" height="7" rx="1"/><rect x="10.3" y="7" width="3.4" height="12" rx="1"/><rect x="16.6" y="3.5" width="3.4" height="15.5" rx="1"/>');
 document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=IC[e.dataset.ic]);
 $('#bowl').innerHTML='<i class="bh">'+IC.hand+'</i>';
 const core=$('#core'),K=d=>({Tài:'T',Xỉu:'X',Bão:'B'}[nm(d)]),sideId=s=>s==='tai'?'#bt':'#bx';
@@ -473,17 +515,14 @@ bowl.addEventListener('pointerup',endDrag);bowl.addEventListener('pointercancel'
 
 /* ===== nút bàn tay: đậm = kéo bát · nhạt = lắc xong bát tự mở ===== */
 let autoOpen=false;try{autoOpen=localStorage.getItem('aop')==='1'}catch(e){}
-const hnd=$('#hnd');
+const hnd=$('#hnd');hnd.insertAdjacentHTML('beforeend','<b class="sl"></b>');
 function paintHnd(){hnd.classList.toggle('auto',autoOpen);hnd.classList.toggle('man',!autoOpen)}
 paintHnd();
 hnd.onclick=e=>{e.stopPropagation();autoOpen=!autoOpen;paintHnd();try{localStorage.setItem('aop',autoOpen?'1':'0')}catch(_){}hap('light');window.SFX&&SFX.click();
  if(autoOpen&&bowlSt==='on'){bowlSt='off';bd.on=0;bowl.style.cssText='';bowl.className='gone';core.classList.remove('cvr');updHand();reveal()}};
 /* ===== nút bóng đèn: sáng / tối ===== */
 let dark=false;try{dark=localStorage.getItem('dk')==='1'}catch(e){}
-const lamp=$('#lamp');
-function paintLamp(){$('#app').classList.toggle('dk',dark);lamp.classList.toggle('dk',dark)}
-paintLamp();
-lamp.onclick=e=>{e.stopPropagation();dark=!dark;paintLamp();try{localStorage.setItem('dk',dark?'1':'0')}catch(_){}hap('light');window.SFX&&SFX.click()};
+
 let HX=[];try{HX=JSON.parse(localStorage.getItem('hx'))||[]}catch(e){}
 
 /* ===== đặt cược (bảng tiền chỉ hiện khi bấm CƯỢC) ===== */
@@ -512,8 +551,13 @@ $('#ok').onclick=async()=>{
  boxUI();tick()};
 
 /* ===== cửa sổ: thể lệ / cao thủ / lịch sử / soi cầu ===== */
-const RULE=`<h3>LUẬT CHƠI</h3><ul><li>Mỗi phiên chỉ được chọn 1 cửa (Tài hoặc Xỉu), có thể đặt thêm nhiều lần trên cùng cửa.</li><li>Cược tối thiểu 1.000đ. Ngừng nhận cược khi còn ${LOCK} giây cuối.</li><li>Thắng nhận x1.97 tiền cược.</li></ul><h3>QUY ĐỊNH ĐIỂM</h3><div class="rr"><b class="x">XỈU</b><span>Tổng điểm xúc xắc từ 3 đến 10</span></div><div class="rr"><b class="t">TÀI</b><span>Tổng điểm xúc xắc từ 11 đến 18</span></div><div class="rr"><b class="b">BÃO</b><span>Ba mặt giống nhau (trừ 1-1-1 và 6-6-6): nhà ăn</span></div><h3>NỔ HŨ</h3><ul><li>Ra 1-1-1 (Xỉu) hoặc 6-6-6 (Tài): người cược đúng cửa nhận thêm x10 đến x12 tiền cược từ Hũ, ngoài tiền thắng thường.</li></ul>`;
-const MD={rule:'THỂ LỆ',top:'CAO THỦ TÀI XỈU',hist:'LỊCH SỬ CHƠI',cau:'SOI CẦU'};let md='';
+const RULE=`<h3>LUẬT CHƠI</h3><ul><li>Mỗi phiên chỉ được chọn 1 cửa (Tài hoặc Xỉu), có thể đặt thêm nhiều lần trên cùng cửa.</li><li>Cược tối thiểu 1.000đ. Ngừng nhận cược khi còn ${LOCK} giây cuối.</li><li>Thắng nhận x1.97 tiền cược.</li></ul><h3>QUY ĐỊNH ĐIỂM</h3><div class="rr"><b class="x">XỈU</b><span>Tổng điểm xúc xắc từ 3 đến 10</span></div><div class="rr"><b class="t">TÀI</b><span>Tổng điểm xúc xắc từ 11 đến 18</span></div><div class="rr"><b class="b">BÃO</b><span>Ba mặt giống nhau (trừ 1-1-1 và 6-6-6): nhà ăn</span></div>`;
+const MD={rule:'CÁCH CHƠI',top:'XẾP HẠNG TÀI XỈU',hist:'LỊCH SỬ CƯỢC',cau:'LỊCH SỬ PHIÊN',ses:'THỐNG KÊ PHIÊN',chat:'CHAT'};
+let CHAT=[{n:'Hệ thống',t:'Chào anh em, nhắn tin tại đây nhé!'}];
+const chatPaint=()=>{const c=$('#cl');if(!c)return;c.innerHTML=CHAT.map(m=>`<p><b>${esc(m.n)}:</b> ${esc(m.t)}</p>`).join('');c.scrollTop=1e9};
+async function chatSend(){const i=$('#cin'),t=i.value.trim();if(!t)return;i.value='';CHAT.push({n:'Bạn',t});chatPaint();try{await api('/api/chat',{text:t})}catch(e){}}
+setInterval(()=>{if(md==='chat')api('/api/chat').then(r=>{if(r&&r.rows&&r.rows.length){CHAT=r.rows;chatPaint()}}).catch(()=>{})},3000);
+$('#cls').onclick=()=>{try{tg.close()}catch(e){}try{window.close()}catch(e){}};let md='';
 const tb=(h,r)=>`<table class="tb"><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r}</table>`,EM=t=>`<p class="em">${t}</p>`;
 const tm=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return`${p(d.getDate())}/${p(d.getMonth()+1)} ${p(d.getHours())}:${p(d.getMinutes())}`};
 function cauHTML(){const a=[...(S?S.hist:[])].reverse().slice(-20),n=a.length;if(!n)return EM('Chưa có dữ liệu cầu');
@@ -528,6 +572,8 @@ function cauHTML(){const a=[...(S?S.hist:[])].reverse().slice(-20),n=a.length;if
  return`<div class="lg"><span><i style="background:#f59a2a"></i>Xúc xắc 1</span><span><i style="background:#ff3b3b"></i>Xúc xắc 2</span><span><i style="background:#35c24a"></i>Xúc xắc 3</span></div><div class="lg" style="margin-top:6px;color:var(--gold2)">Phiên gần nhất #${S.last?S.last.id:S.id-1} · ${nm(ld)} (${ld.join('-')})</div><div class="cg">${s}</svg></div><div class="cg">${e}</svg></div><div class="lg" style="justify-content:center;margin-top:10px"><span style="color:#ffe9a6">Tài ${t}</span><span style="color:#ff8da0">Xỉu ${x}</span><span style="color:#6fd3ff">Bão ${b}</span></div>`}
 function fillMd(){const b=$('#mb');
  if(md==='rule')b.innerHTML=RULE;
+ else if(md==='chat'){b.innerHTML='<div id="cl"></div><div id="ci"><input id="cin" maxlength="120" placeholder="Nhập nội dung chat"><button id="csd">GỬI</button></div>';chatPaint();$('#csd').onclick=chatSend;$('#cin').onkeydown=e=>{if(e.key==='Enter')chatSend()}}
+ else if(md==='ses'){const L=S&&S.last,tt=S?S.tot:{tai:[0,0],xiu:[0,0]},my=S?S.my:{};b.innerHTML=`<div class="lg" style="justify-content:space-between"><span>#Phiên ${S?S.id:''}</span><span>${L?'Phiên trước: '+L.dice.join('-')+' = '+(L.dice[0]+L.dice[1]+L.dice[2])+' · '+nm(L.dice):''}</span></div>`+tb(['CỬA','NGƯỜI CHƠI','TỔNG ĐẶT','BẠN ĐẶT'],`<tr><td style="color:#ffe9a6">TÀI</td><td>${tt.tai[1]}</td><td>${f(tt.tai[0])}</td><td>${f(my.tai||0)}</td></tr><tr><td style="color:#ff8da0">XỈU</td><td>${tt.xiu[1]}</td><td>${f(tt.xiu[0])}</td><td>${f(my.xiu||0)}</td></tr>`)}
  else if(md==='cau')b.innerHTML=cauHTML();
  else if(md==='hist')b.innerHTML=HX.length?tb(['THỜI GIAN','PHIÊN','CỬA','TIỀN ĐẶT','KẾT QUẢ','NHẬN'],HX.map(h=>`<tr><td>${tm(h.t)}</td><td>#${h.id}</td><td>${h.sd}</td><td>${f(h.st)}</td><td>${esc(h.rs)}</td><td class="${h.net>0?'w':'l'}">${h.net>0?'+':''}${f(h.net)}</td></tr>`).join('')):EM('Chưa có lịch sử cược trên thiết bị này');
  else if(md==='top'){b.innerHTML=EM('Đang tải...');
@@ -541,7 +587,7 @@ function setDice(a){const d=$('#dice');if(d.children.length!==3)d.innerHTML=a.ma
 /* ===== kết quả ===== */
 function fx(R,live){
  if(!R||resShown===R.id)return;resShown=R.id;
- if(R.jp&&R.jp.total>0)setTimeout(()=>showJP(R.jp),live?1500:400);
+ 
  const stake=Object.values(R.my||{}).reduce((a,b)=>a+b,0),net=R.net||0,d=R.dice;
  hold={win:R.win||null,until:Date.now()+(live?4600:6500)};
  if(live){const dc=$('#dice');dc.classList.remove('land','res');void dc.offsetWidth;dc.classList.add('res');core.dataset.w=R.win||'bao';core.classList.remove('glowres');void core.offsetWidth;core.classList.add('glowres');window.SFX&&(SFX.thump(),SFX.sparkle&&SFX.sparkle());}
@@ -560,8 +606,8 @@ function render(){
  if(S.id!==lastId){lastId=S.id;pend={s:null,a:0};resetBowl()}
  if(k!==key){if(S.phase==='cover'&&prevPh==='bet')armHand();prevPh=S.phase;key=k;opened=false}
  deadline=(S._t||Date.now())+S.left*1000;app.dataset.ph=S.phase;
- $('#num').textContent='# '+S.id;$('#balv').textContent=f(S.bal);if(PB!==null&&S.bal>PB)pulseBal(true);PB=S.bal;$('#potadd').textContent=S.phase==='cover'&&S.pot_add>0?'+'+f(S.pot_add):'';
- {const pv=f(S.pot||0),pe=$('#potv');if(pe.textContent!==pv){pe.textContent=pv;pe.style.fontSize=pv.length>14?'12px':pv.length>12?'14px':pv.length>10?'16px':'18px'}}
+ $('#num').textContent='# '+S.id;$('#balv').textContent=f(S.bal);if(PB!==null&&S.bal>PB)pulseBal(true);PB=S.bal;
+
  $('#pt').textContent=f(S.tot.tai[0]);$('#px').textContent=f(S.tot.xiu[0]);poolFx();
  $('#ct').innerHTML=IC.user+S.tot.tai[1];$('#cx').innerHTML=IC.user+S.tot.xiu[1];
  if(pend.s&&closed())pend={s:null,a:0};
