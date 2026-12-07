@@ -37,11 +37,11 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 SEPAY_API_KEY = os.getenv("SEPAY_API_KEY", "")  # Bắt buộc cấu hình bằng biến môi trường; không hardcode khóa bí mật
 
 ADMIN_IDS = [5633649201, 7884394252]
-BOT_USERNAME = "cavoixanh_cvxbot"
+BOT_USERNAME = "vlxxgame_bot"
 SESSION_HISTORY_GROUP_ID = -1004464587619
 SESSION_HISTORY_URL = "https://t.me/lsphiencavoixanh"
-ROOM_LINK = "https://t.me/cavoixanh_room"
-GROUP_GIAOLUU_LINK = "https://t.me/cavoixanh_room"   # Nhóm giao lưu (hiện ở /start)
+ROOM_LINK = "https://t.me/vlxx_sangame"
+GROUP_GIAOLUU_LINK = "https://t.me/vlxx_"   # Nhóm giao lưu (hiện ở /start)
 CHANNEL_CODE_LINK = "https://t.me/thongbaocvx"       # Kênh phát code (hiện ở /start)
 START_IMAGE = os.getenv("START_IMAGE", "cavoixanh_sangame.jpg")   # Ảnh banner /start
 MIN_WITHDRAW = 50000
