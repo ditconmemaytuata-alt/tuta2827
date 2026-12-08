@@ -858,30 +858,6 @@ CREATE TABLE IF NOT EXISTS user_payout_accounts (
 query("ALTER TABLE user_payout_accounts ALTER COLUMN qr_file_id DROP NOT NULL")
 query("CREATE INDEX IF NOT EXISTS idx_user_payout_accounts_user ON user_payout_accounts(user_id)")
 
-# Lưu trữ an toàn các liên kết dư / MoMo cũ trước khi áp dụng giới hạn 1 tài khoản.
-# Không xoá mất dữ liệu: bản cũ được chuyển sang bảng archive, lịch sử rút vẫn giữ nguyên.
-query("CREATE TABLE IF NOT EXISTS user_payout_accounts_archive (LIKE user_payout_accounts INCLUDING ALL)")
-query("""INSERT INTO user_payout_accounts_archive
-    SELECT id,user_id,method,bank_code,account_number,account_name,qr_file_id,is_default,created_at
-    FROM (SELECT a.*, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY is_default DESC, created_at ASC, id ASC) AS rn
-          FROM user_payout_accounts a) x
-    WHERE x.method='MOMO' OR x.rn>1
-    ON CONFLICT (id) DO NOTHING""")
-query("DELETE FROM user_payout_accounts WHERE id IN (SELECT id FROM user_payout_accounts_archive)")
-query("""UPDATE users u SET bank=a.bank_code,stk=a.account_number,name=a.account_name,bank_linked=1
-    FROM user_payout_accounts a WHERE a.user_id=u.user_id AND a.method IN ('BANKING','ZALOPAY')""")
-query("""UPDATE users u SET bank=NULL,stk=NULL,name=NULL,bank_linked=0
-    WHERE EXISTS (SELECT 1 FROM user_payout_accounts_archive x WHERE x.user_id=u.user_id AND x.method='MOMO')
-      AND NOT EXISTS (SELECT 1 FROM user_payout_accounts a WHERE a.user_id=u.user_id)""")
-
-# PIN rút tiền: chỉ lưu salt + PBKDF2 hash, không lưu PIN dạng chữ thường.
-query("""CREATE TABLE IF NOT EXISTS user_withdraw_pins (
-    user_id BIGINT PRIMARY KEY,
-    pin_salt TEXT NOT NULL,
-    pin_hash TEXT NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-)""")
-
 query("""
 CREATE TABLE IF NOT EXISTS banned_admin_commands (
     admin_id BIGINT,
@@ -5201,93 +5177,29 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         reply_markup=InlineKeyboardMarkup([[btn("KÊNH PHÁT CODE", "🎁", url=CHANNEL_CODE_LINK)]]),
         parse_mode=ParseMode.HTML)
 
-MAX_PAYOUT_PER_USER = 1   # Một user chỉ được liên kết đúng 1 tài khoản nhận tiền tổng cộng.
-SUPPORTED_PAYOUT_METHODS = ("BANKING", "ZALOPAY")  # MoMo đã ngừng hỗ trợ rút tiền.
+MAX_PAYOUT_PER_METHOD = 3   # mỗi người liên kết tối đa 3 tài khoản cho MỖI phương thức (BANKING / MOMO / ZALOPAY)
 
-def count_payout_accounts(uid, method=None):
+def count_payout_accounts(uid, method):
     try:
-        if method:
-            r = query("SELECT COUNT(*) FROM user_payout_accounts WHERE user_id=%s AND method=%s", (uid, method))
-        else:
-            r = query("SELECT COUNT(*) FROM user_payout_accounts WHERE user_id=%s AND method IN ('BANKING','ZALOPAY')", (uid,))
-            count = int(r[0][0]) if r else 0
-            if count == 0:
-                legacy = query("SELECT 1 FROM users WHERE user_id=%s AND COALESCE(bank,'')<>'' AND COALESCE(stk,'')<>'' LIMIT 1", (uid,))
-                count = 1 if legacy else 0
-            return count
+        r = query("SELECT COUNT(*) FROM user_payout_accounts WHERE user_id=%s AND method=%s", (uid, method))
         return int(r[0][0]) if r else 0
     except Exception as e:
         print(f"count_payout_accounts lỗi: {e}")
         return 0
 
-def payout_limit_text(method=None):
-    return "Mỗi người chỉ được liên kết duy nhất 1 tài khoản nhận tiền (Banking hoặc ZaloPay). Nếu cần đổi, vui lòng liên hệ Admin."
-
-def _withdraw_pin_hash(pin, salt_hex=None):
-    salt = bytes.fromhex(salt_hex) if salt_hex else os.urandom(16)
-    digest = hashlib.pbkdf2_hmac("sha256", str(pin).encode("utf-8"), salt, 240000)
-    return salt.hex(), digest.hex()
-
-def _withdraw_pin_is_set(uid):
-    return bool(query("SELECT 1 FROM user_withdraw_pins WHERE user_id=%s", (int(uid),)))
-
-def _withdraw_pin_verify(uid, pin):
-    rows = query("SELECT pin_salt,pin_hash FROM user_withdraw_pins WHERE user_id=%s", (int(uid),)) or []
-    if not rows:
-        return False
-    salt_hex, expected = str(rows[0][0]), str(rows[0][1])
-    _, actual = _withdraw_pin_hash(pin, salt_hex)
-    return hmac.compare_digest(actual, expected)
-
-def _withdraw_pin_set(uid, pin):
-    salt_hex, digest = _withdraw_pin_hash(pin)
-    query("INSERT INTO user_withdraw_pins(user_id,pin_salt,pin_hash,updated_at) VALUES(%s,%s,%s,NOW()) "
-          "ON CONFLICT(user_id) DO UPDATE SET pin_salt=EXCLUDED.pin_salt,pin_hash=EXCLUDED.pin_hash,updated_at=NOW()",
-          (int(uid), salt_hex, digest))
-
-def _valid_withdraw_pin(pin):
-    return bool(re.fullmatch(r"[0-9]{6,15}", str(pin or "")))
-
-async def datpin_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if update.effective_chat and update.effective_chat.type != "private":
-        return await update.effective_message.reply_text("Vui lòng đặt PIN trong chat riêng với bot.")
-    uid = update.effective_user.id
-    if _withdraw_pin_is_set(uid):
-        return await update.effective_message.reply_text("Bạn đã đặt PIN rút tiền. Dùng /doipin PIN_CU PIN_MOI để đổi PIN.")
-    if not ctx.args or not _valid_withdraw_pin(ctx.args[0]):
-        return await update.effective_message.reply_text("Cú pháp: /datpin 123456 (PIN gồm 6–15 chữ số). Không gửi PIN cho bất kỳ ai.")
-    _withdraw_pin_set(uid, ctx.args[0])
-    try:
-        await update.effective_message.delete()
-    except Exception:
-        pass
-    return await update.effective_chat.send_message("Đã đặt PIN rút tiền. Hãy giữ bí mật PIN và không chia sẻ với bất kỳ ai.")
-
-async def doipin_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if update.effective_chat and update.effective_chat.type != "private":
-        return await update.effective_message.reply_text("Vui lòng đổi PIN trong chat riêng với bot.")
-    uid = update.effective_user.id
-    if not _withdraw_pin_is_set(uid):
-        return await update.effective_message.reply_text("Bạn chưa đặt PIN. Hãy dùng /datpin 123456 trước.")
-    if len(ctx.args or []) != 2 or not _valid_withdraw_pin(ctx.args[1]):
-        return await update.effective_message.reply_text("Cú pháp: /doipin PIN_CU PIN_MOI (PIN mới gồm 6–15 chữ số).")
-    if not _withdraw_pin_verify(uid, ctx.args[0]):
-        return await update.effective_message.reply_text("PIN hiện tại không đúng.")
-    _withdraw_pin_set(uid, ctx.args[1])
-    try:
-        await update.effective_message.delete()
-    except Exception:
-        pass
-    return await update.effective_chat.send_message("Đã đổi PIN rút tiền thành công.")
+def payout_limit_text(method):
+    return (f"Bạn đã liên kết tối đa {MAX_PAYOUT_PER_METHOD} tài khoản {method}. "
+            f"Mỗi phương thức chỉ được liên kết {MAX_PAYOUT_PER_METHOD} tài khoản.")
 
 async def show_withdraw_methods(message):
     kb = InlineKeyboardMarkup([
         [btn_id("BANKING", "5332455502917949981", callback_data="payout:withdraw:BANKING")],
-        [btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:withdraw:ZALOPAY")]
+        [btn_id("MOMO", "5197161121106123533", callback_data="payout:withdraw:MOMO"),
+         btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:withdraw:ZALOPAY")]
     ])
     return await message.reply_text(
         f'{ce("💸")} <b>CHỌN PHƯƠNG THỨC RÚT TIỀN</b>\n\n'
-        'Chọn phương thức đang liên kết với tài khoản nhận tiền của bạn.',
+        'Chọn nơi bạn muốn nhận tiền. Bạn có thể chọn phương thức khác với tài khoản đã liên kết trước đó.',
         reply_markup=kb, parse_mode=ParseMode.HTML
     )
 
@@ -5304,13 +5216,14 @@ async def lien_ket(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     ctx.user_data["payout_link"] = {"stage": "method"}
     kb = InlineKeyboardMarkup([
         [btn_id("BANKING", "5332455502917949981", callback_data="payout:method:BANKING")],
-        [btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:method:ZALOPAY")],
+        [btn_id("MOMO", "5197161121106123533", callback_data="payout:method:MOMO"),
+         btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:method:ZALOPAY")],
         [btn("Hủy", "❌", callback_data="payout:cancel")]
     ])
     return await update.effective_message.reply_text(
         f'{ce("💳")} <b>LIÊN KẾT TÀI KHOẢN NHẬN TIỀN</b>\n\n'
         'Chọn phương thức nhận tiền. Ở bước cuối, bạn cần gửi ảnh QR tương ứng để Admin quét khi xử lý lệnh rút.\n'
-        f'{ce("📌")} Mỗi người chỉ được liên kết duy nhất <b>1 tài khoản</b> Banking hoặc ZaloPay.',
+        f'{ce("📌")} Mỗi phương thức (Banking / MoMo / ZaloPay) liên kết tối đa <b>{MAX_PAYOUT_PER_METHOD}</b> tài khoản.',
         reply_markup=kb, parse_mode=ParseMode.HTML
     )
 
@@ -5318,7 +5231,8 @@ async def lien_ket(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 async def lien_ket_from_callback(q, ctx):
     kb = InlineKeyboardMarkup([
         [btn_id("BANKING", "5332455502917949981", callback_data="payout:method:BANKING")],
-        [btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:method:ZALOPAY")],
+        [btn_id("MOMO", "5197161121106123533", callback_data="payout:method:MOMO"),
+         btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:method:ZALOPAY")],
         [btn("Hủy", "❌", callback_data="payout:cancel")]
     ])
     return await q.message.reply_text(
@@ -5332,9 +5246,9 @@ async def payout_link_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     data = q.data or ""
     if data.startswith("payout:withdraw:"):
         method = data.rsplit(":", 1)[1]
-        if method not in SUPPORTED_PAYOUT_METHODS:
-            return await q.answer("Phương thức không còn được hỗ trợ.", show_alert=True)
-        channel_key = {"ZALOPAY": "mt_rut_zalopay", "BANKING": "mt_rut_banking"}[method]
+        if method not in ("BANKING", "MOMO", "ZALOPAY"):
+            return await q.answer("Phương thức không hợp lệ.", show_alert=True)
+        channel_key = {"MOMO": "mt_rut_momo", "ZALOPAY": "mt_rut_zalopay", "BANKING": "mt_rut_banking"}[method]
         if check_mt(channel_key) and uid not in ADMIN_IDS:
             return await q.answer(f"Phương thức {method} đang bảo trì; các cổng khác vẫn hoạt động.", show_alert=True)
         rows = query(
@@ -5364,7 +5278,7 @@ async def payout_link_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await q.answer("Đã chọn tài khoản.")
         return await q.message.reply_text(
             f'{ce("✅")} Đã chọn {row[0][1]}: <code>{html.escape(str(row[0][3]))}</code>\n'
-            'Bây giờ nhập số tiền và PIN bằng lệnh <code>/rut 50000 PIN</code> hoặc <code>/rut all PIN</code>.',
+            'Bây giờ nhập số tiền bằng lệnh <code>/rut 50000</code> hoặc <code>/rut all</code>.',
             parse_mode=ParseMode.HTML)
     if data == "payout:cancel":
         ctx.user_data.pop("payout_link", None)
@@ -5388,14 +5302,14 @@ async def payout_link_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not data.startswith("payout:method:"):
         return
     method = data.split(":")[-1]
-    if method not in SUPPORTED_PAYOUT_METHODS:
-        return await q.answer("Phương thức không còn được hỗ trợ.", show_alert=True)
-    if count_payout_accounts(uid) >= MAX_PAYOUT_PER_USER:
+    if method not in ("BANKING", "MOMO", "ZALOPAY"):
+        return await q.answer("Phương thức không hợp lệ.", show_alert=True)
+    if count_payout_accounts(uid, method) >= MAX_PAYOUT_PER_METHOD:
         ctx.user_data.pop("payout_link", None)
-        return await q.answer(payout_limit_text(), show_alert=True)
+        return await q.answer(payout_limit_text(method), show_alert=True)
     ctx.user_data["payout_link"] = {"stage": "bank" if method == "BANKING" else "number", "method": method}
     await q.answer()
-    prompt = "Nhập tên ngân hàng (VD: MB, BIDV, VCB):" if method == "BANKING" else "Nhập số điện thoại ZaloPay:"
+    prompt = "Nhập tên ngân hàng (VD: MB, BIDV, VCB):" if method == "BANKING" else f"Nhập số điện thoại {method}:"
     return await q.message.reply_text(f'{ce("📝")} {prompt}\n\nGửi /huy để hủy.', parse_mode=ParseMode.HTML)
 
 
@@ -5439,9 +5353,9 @@ async def payout_link_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             bank = state.get("bank_code")
             number = state["account_number"]
             name = state["account_name"]
-            if count_payout_accounts(uid) >= MAX_PAYOUT_PER_USER:
+            if count_payout_accounts(uid, "BANKING") >= MAX_PAYOUT_PER_METHOD:
                 ctx.user_data.pop("payout_link", None)
-                await msg.reply_text(f'{ce("❌")} ' + payout_limit_text(), parse_mode=ParseMode.HTML)
+                await msg.reply_text(f'{ce("❌")} ' + payout_limit_text("BANKING"), parse_mode=ParseMode.HTML)
                 raise ApplicationHandlerStop
             query("UPDATE user_payout_accounts SET is_default=FALSE WHERE user_id=%s", (uid,))
             saved_account = query(
@@ -5466,11 +5380,7 @@ async def payout_link_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             )
             raise ApplicationHandlerStop
 
-        # ZaloPay vẫn yêu cầu ảnh QR. MoMo đã bị tắt hoàn toàn.
-        if state.get("method") != "ZALOPAY":
-            ctx.user_data.pop("payout_link", None)
-            await msg.reply_text("Phương thức này không còn được hỗ trợ. Vui lòng liên hệ Admin.")
-            raise ApplicationHandlerStop
+        # MoMo/ZaloPay vẫn yêu cầu ảnh QR.
         state["stage"] = "qr"
         await msg.reply_text(
             f'{ce("🖼")} <b>BƯỚC CUỐI: GỬI ẢNH QR</b>\n\n'
@@ -5492,9 +5402,9 @@ async def payout_link_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     bank = state.get("bank_code")
     number = state["account_number"]
     name = state["account_name"]
-    if method not in SUPPORTED_PAYOUT_METHODS or count_payout_accounts(uid) >= MAX_PAYOUT_PER_USER:
+    if count_payout_accounts(uid, method) >= MAX_PAYOUT_PER_METHOD:
         ctx.user_data.pop("payout_link", None)
-        await msg.reply_text(f'{ce("❌")} ' + payout_limit_text(), parse_mode=ParseMode.HTML)
+        await msg.reply_text(f'{ce("❌")} ' + payout_limit_text(method), parse_mode=ParseMode.HTML)
         return
     query("UPDATE user_payout_accounts SET is_default=FALSE WHERE user_id=%s", (uid,))
     saved_account = query(
@@ -5574,28 +5484,7 @@ async def rut(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     get_user(uid)
     if not args:
-        if not _withdraw_pin_is_set(uid):
-            return await msg_obj.reply_text("🔐 Bạn chưa đặt PIN rút tiền. Hãy dùng /datpin với PIN gồm 6–15 chữ số trước khi rút tiền.")
         return await show_withdraw_methods(msg_obj)
-    if not _withdraw_pin_is_set(uid):
-        return await msg_obj.reply_text(
-            "🔐 Bạn chưa đặt PIN rút tiền. Hãy đặt PIN gồm 6–15 chữ số bằng lệnh:\n<code>/datpin 123456</code>\nSau đó rút bằng: <code>/rut 50000 123456</code>",
-            parse_mode=ParseMode.HTML)
-    if len(args) < 2:
-        return await msg_obj.reply_text(
-            "🔐 Vui lòng nhập PIN để xác nhận rút tiền. Cú pháp: <code>/rut 50000 PIN</code> hoặc <code>/rut all PIN</code>.",
-            parse_mode=ParseMode.HTML)
-    withdraw_pin = str(args[1]).strip()
-    if not _valid_withdraw_pin(withdraw_pin) or not _withdraw_pin_verify(uid, withdraw_pin):
-        try:
-            await msg_obj.delete()
-        except Exception:
-            pass
-        return await msg_obj.reply_text("🔐 PIN rút tiền không đúng hoặc không hợp lệ.")
-    try:
-        await msg_obj.delete()
-    except Exception:
-        pass
     selected_id = ctx.user_data.get("withdraw_payout_id")
     if selected_id:
         payout = query(
@@ -5708,7 +5597,8 @@ async def rut(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                     f'<i>QR là thông tin chuyển khoản để admin xử lý thủ công; vui lòng kiểm tra đúng người nhận trước khi chuyển.</i>'
                 )
                 # BANKING: luôn tạo QR VietQR động chứa đúng số tiền và nội dung.
-                # ZaloPay dùng QR ví do người dùng tải lên; không tự nhúng số tiền/nội dung vào QR ví.
+                # MOMO/ZALOPAY: dùng QR ví do người dùng tải lên khi liên kết;
+                # không tự nhúng số tiền/nội dung vào QR ví khi chưa có định dạng/API chính thức.
                 if str(method).upper() == "BANKING":
                     try:
                         dynamic_qr = make_local_qr(
@@ -7294,6 +7184,7 @@ MT_ITEMS = {
     'mt_solokbb': {'name': 'SOLO KBB', 'type': 'game', 'icon': '✊'},
     'mt_nap': {'name': 'NẠP TIỀN', 'type': 'feature', 'icon': '💳'},
     'mt_rut': {'name': 'RÚT TIỀN (TẤT CẢ)', 'type': 'feature', 'icon': '💸'},
+    'mt_rut_momo': {'name': 'RÚT MOMO', 'type': 'feature', 'icon': '❤️'},
     'mt_rut_zalopay': {'name': 'RÚT ZALOPAY', 'type': 'feature', 'icon': '💠'},
     'mt_rut_banking': {'name': 'RÚT BANKING', 'type': 'feature', 'icon': '💳'},
 }
@@ -10244,7 +10135,7 @@ a{color:var(--pri)}
 .wrap{max-width:1100px;margin:0 auto;padding:14px 16px 60px}
 header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
 header b{font-size:17px}.mut{color:var(--mut)}
-#nav{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 18px;align-items:flex-start}.nav-group{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:7px;border:1px solid var(--line);border-radius:12px}.nav-heading{width:100%;font-size:10px;letter-spacing:.08em;color:var(--mut);font-weight:800;padding:0 4px 2px}
+nav{display:flex;gap:6px;overflow:auto;padding:12px 0}
 nav button{background:var(--card);color:var(--mut);border:1px solid var(--line);padding:8px 14px;border-radius:10px;white-space:nowrap;cursor:pointer;font-size:14px}
 nav button.on{color:#fff;background:var(--pri);border-color:var(--pri)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
@@ -10305,11 +10196,7 @@ async function api(path,opt){
 function post(path,body){return api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});}
 var tabs=[['stats','Tổng quan'],['room','Room'],['wd','Rút tiền'],['dep','Nạp tiền'],['user','Người dùng'],['dupe','Trùng tên rút tiền'],['gift','Giftcode'],['interaction','Tương tác'],['tx3d','Ép TX3D'],['ctl','Điều khiển'],['bc','Thông báo'],['exp','Xuất file'],['reset','Reset'],['log','Nhật ký'],['admins','Tạo admin'],['fan','Duyệt Fan']];
 var cur='stats',view=document.getElementById('view'),isOwner=false,allowed={};
-function nav(){
-  var n=document.getElementById('nav');n.innerHTML='';
-  var groups=[['TỔNG QUAN',['stats']],['GIAO DỊCH',['wd','dep']],['NGƯỜI DÙNG',['user','dupe']],['GIFTCODE & SỰ KIỆN',['gift','interaction','fan']],['GAME & ROOM',['room','tx3d','ctl']],['HỆ THỐNG & QUẢN TRỊ',['bc','exp','reset','log','admins']]];
-  groups.forEach(function(g){var visible=g[1].map(function(k){return tabs.find(function(t){return t[0]===k;});}).filter(function(t){return t&&(t[0]==='admins'?isOwner:(isOwner||allowed[t[0]]));});if(!visible.length)return;var box=document.createElement('div');box.className='nav-group';var head=document.createElement('div');head.className='nav-heading';head.textContent=g[0];box.appendChild(head);visible.forEach(function(t){var b=document.createElement('button');b.textContent=t[1];if(t[0]===cur)b.className='on';b.onclick=function(){cur=t[0];nav();load();};box.appendChild(b);});n.appendChild(box);});
-}
+function nav(){var n=document.getElementById('nav');n.innerHTML='';tabs.filter(function(t){return t[0]==='admins'?isOwner:(isOwner||allowed[t[0]]);}).forEach(function(t){var b=document.createElement('button');b.textContent=t[1];if(t[0]===cur)b.className='on';b.onclick=function(){cur=t[0];nav();load();};n.appendChild(b);});}
 function load(){if(cur!=='room'&&vRoom.timer){clearInterval(vRoom.timer);vRoom.timer=null;}view.innerHTML='<p class="mut">Đang tải…</p>';var pages={stats:vStats2,room:vRoom,wd:vWd,dep:vDep2,user:vUser,dupe:vPayoutDuplicates,gift:vGift2,interaction:vInteraction,tx3d:vTx3d,ctl:vCtl,bc:vBc,exp:vExp,reset:vReset,log:vLog,admins:vAdmins,fan:vFan};var fn=pages[cur];if(!fn){view.innerHTML='<p class="err">Mục này chưa được cấu hình.</p>';return;}fn().catch(function(e){view.innerHTML='<p class="err">'+esc(e.message)+'</p>';});}
 
 
@@ -10408,7 +10295,7 @@ view.addEventListener('click',async function(ev){
 async function vPayoutDuplicates(){
   var q=vPayoutDuplicates.q||'';
   var d=await api('payout-duplicates?q='+encodeURIComponent(q));
-  var methodLabel={BANKING:'Ngân hàng',ZALOPAY:'ZaloPay'};
+  var methodLabel={BANKING:'Ngân hàng',MOMO:'MoMo',ZALOPAY:'ZaloPay'};
   var cards=d.groups.map(function(g){
     var h='<div class="item"><div class="row"><b>👥 '+esc(g.name)+'</b><span class="tag pending">'+esc(g.user_count)+' tài khoản người dùng</span></div>';
     h+='<div class="mut" style="margin:6px 0 10px">Trùng '+esc(g.account_count)+' bản ghi liên kết · '+Object.keys(g.method_counts).map(function(k){return esc(methodLabel[k]||k)+': '+esc(g.method_counts[k]);}).join(' · ')+'</div>';
@@ -10475,11 +10362,10 @@ async function openUser(id){
   var h='<div class="acts" style="margin:0 0 10px"><button class="btn gray" id="bk">← Quay lại danh sách</button></div>'
    +'<div class="item"><div class="row"><span>ID: <b>'+esc(d.user_id)+'</b></span><span>Telegram: <b>'+esc(p.tg_name||'—')+'</b></span>'+(p.banned?'<span class="tag rejected">ĐÃ KHÓA</span>':'<span class="tag success">Hoạt động</span>')+(p.spam_banned?'<span class="tag rejected">ĐANG BANSPAM</span>':'<span class="tag success">Không banspam</span>')+'</div>'
    +'<div class="row" style="margin-top:8px"><span>Ngân hàng: <b>'+esc(p.bank||'Chưa liên kết')+'</b></span><span>STK: <b>'+esc(p.stk||'—')+'</b></span><span>Chủ TK: <b>'+esc(p.name||'—')+'</b></span><span>Liên kết: <b>'+(p.bank_linked?'Đã liên kết':'Chưa')+'</b></span></div>'
-   +'<div class="item" style="margin-top:8px"><b>🔐 PIN rút tiền</b><div class="mut">'+(p.withdraw_pin_set?'Người dùng đã đặt PIN':'Người dùng chưa đặt PIN')+' · PIN được lưu dạng hash nên Admin không xem lại PIN cũ; có thể đặt lại PIN mới.</div><div class="inl" style="margin-top:6px"><input id="adminNewPin" inputmode="numeric" maxlength="15" placeholder="PIN mới 6–15 chữ số"><button class="btn ok" id="adminResetPin" data-id="'+esc(id)+'">Đặt lại PIN</button></div></div>'
    +'<div class="row" style="margin-top:8px"><span>Hoạt động đầu: <b>'+esc(p.first_time||'—')+'</b></span><span>Check-in cuối: <b>'+esc(p.last_checkin||'—')+'</b></span><span>Rút gần nhất: <b>'+esc(p.last_withdraw||'—')+'</b></span><span>'+(p.refed?'Được người khác mời':'Tự đăng ký')+'</span></div>'
    +((p.banned_games.length||p.banned_features.length)?'<div class="row" style="margin-top:8px"><span>Bị cấm game: <b>'+esc(p.banned_games.join(', ')||'—')+'</b></span><span>Bị cấm tính năng: <b>'+esc(p.banned_features.join(', ')||'—')+'</b></span></div>':'')
    +(p.bonus?'<div class="row" style="margin-top:8px"><span>Khuyến mãi: <b>'+money(p.bonus.amount)+'</b></span><span>Vòng cược: <b>'+money(p.bonus.current)+' / '+money(p.bonus.required)+'</b></span></div>':'')
-   +(p.payouts.length?'<div style="margin-top:8px" class="mut">Tài khoản nhận tiền đã liên kết (có thể sửa trực tiếp):</div>'+p.payouts.map(function(a){return '<div class="item" style="margin-top:6px"><div class="row"><label><input type="checkbox" data-pchk="'+esc(a.id)+'"> '+esc(a.method)+(a.default?' (mặc định)':'')+'</label><button class="btn bad" data-pdel="'+esc(a.id)+'" data-id="'+esc(id)+'">🗑 Xoá</button></div><div class="grid" style="margin-top:6px"><input data-pbank="'+esc(a.id)+'" value="'+esc(a.bank||'')+'" placeholder="Ngân hàng / ví"><input data-pnumber="'+esc(a.id)+'" value="'+esc(a.number||'')+'" placeholder="Số tài khoản / SĐT"><input data-pname="'+esc(a.id)+'" value="'+esc(a.name||'')+'" placeholder="Tên chủ tài khoản"><button class="btn ok" data-psave="'+esc(a.id)+'" data-id="'+esc(id)+'">💾 Lưu thông tin</button></div></div>';}).join('')+'<div style="margin-top:8px"><button class="btn bad" data-pdelsel="1" data-id="'+esc(id)+'">🗑 Xoá các tài khoản đã chọn</button></div>':'<div class="item" style="margin-top:8px"><b>Thông tin tài khoản cũ</b><div class="grid"><input id="legacybank" value="'+esc(p.bank||'')+'" placeholder="Ngân hàng"><input id="legacynumber" value="'+esc(p.stk||'')+'" placeholder="Số tài khoản"><input id="legacyname" value="'+esc(p.name||'')+'" placeholder="Tên chủ tài khoản"><button class="btn ok" id="legacySave" data-id="'+esc(id)+'">💾 Lưu thông tin</button></div></div>')
+   +(p.payouts.length?'<div style="margin-top:8px" class="mut">Tài khoản nhận tiền đã liên kết:</div>'+p.payouts.map(function(a){return '<div class="row" style="margin-top:4px;align-items:center"><input type="checkbox" data-pchk="'+esc(a.id)+'"><span>'+esc(a.method)+(a.default?' (mặc định)':'')+'</span><span>'+esc(a.bank||'')+'</span><span><b>'+esc(a.number)+'</b></span><span>'+esc(a.name)+'</span><button class="btn bad" data-pdel="'+esc(a.id)+'" data-id="'+esc(id)+'">🗑 Xoá</button></div>';}).join('')+'<div style="margin-top:8px"><button class="btn bad" data-pdelsel="1" data-id="'+esc(id)+'">🗑 Xoá các tài khoản đã chọn (tối đa 3)</button></div>':'')
    +'</div><div class="grid">'+cards.map(function(c){return card(c[0],c[1]);}).join('')+'</div>'
    +'<div class="item"><div class="row"><b>🎁 Danh sách code chưa sử dụng</b><span class="tag '+(p.pending_giftcodes&&p.pending_giftcodes.length?'pending':'success')+'">'+((p.pending_giftcodes||[]).length)+' mã</span></div>'
    +((p.pending_giftcodes||[]).length?'<div style="display:grid;gap:8px;margin-top:10px">'+p.pending_giftcodes.map(function(g){return '<div style="padding:10px;border:1px solid var(--line);border-radius:10px"><div class="row"><b>'+esc(g.type)+'</b><span class="tag '+(g.expired?'rejected':'pending')+'">'+(g.expired?'Đã hết hạn · chưa nhập':'Chưa nhập')+'</span></div><div style="margin-top:5px"><code>'+esc(g.code)+'</code></div><div class="mut" style="margin-top:4px">Giá trị: <b>'+money(g.reward)+'</b> · Hạn: '+esc(g.expiry||'Không giới hạn')+'</div></div>';}).join('')+'</div>':'<p class="mut" style="margin:8px 0 0">Tài khoản hiện không còn giftcode được cấp riêng nào chưa sử dụng.</p>')+'</div>'
@@ -10495,9 +10381,6 @@ async function openUser(id){
    +'<nav id="snav"></nav><div id="sbody"></div>';
   view.innerHTML=h;
   document.getElementById('bk').onclick=function(){curUser=null;vUser();};
-  var pinBtn=document.getElementById('adminResetPin');if(pinBtn)pinBtn.onclick=async function(){var pin=document.getElementById('adminNewPin').value.trim();if(!/^[0-9]{6,15}$/.test(pin)){toast('PIN phải gồm 6–15 chữ số');return;}if(!confirm('Đặt lại PIN rút tiền cho ID '+id+'?'))return;pinBtn.disabled=true;try{var z=await post('user/'+encodeURIComponent(id)+'/resetpin',{pin:pin});toast(z.msg);document.getElementById('adminNewPin').value='';openUser(id);}catch(e){toast(e.message);pinBtn.disabled=false;}};
-  view.querySelectorAll('[data-psave]').forEach(function(b){b.onclick=async function(){var aid=b.getAttribute('data-psave');var payload={account_id:aid,bank:view.querySelector('[data-pbank="'+aid+'"]').value,number:view.querySelector('[data-pnumber="'+aid+'"]').value,name:view.querySelector('[data-pname="'+aid+'"]').value};b.disabled=true;try{var z=await post('user/'+encodeURIComponent(id)+'/editpayout',payload);toast(z.msg);openUser(id);}catch(e){toast(e.message);b.disabled=false;}};});
-  var legacySave=document.getElementById('legacySave');if(legacySave)legacySave.onclick=async function(){var payload={bank:document.getElementById('legacybank').value,number:document.getElementById('legacynumber').value,name:document.getElementById('legacyname').value};legacySave.disabled=true;try{var z=await post('user/'+encodeURIComponent(id)+'/editpayout',payload);toast(z.msg);openUser(id);}catch(e){toast(e.message);legacySave.disabled=false;}};
   var sn=document.getElementById('snav');
   secs.forEach(function(s,i){var b=document.createElement('button');b.textContent=s[1];b.onclick=function(){sn.querySelectorAll('button').forEach(function(x){x.className='';});b.className='on';loadSec(id,s[0]);};sn.appendChild(b);});
   sn.firstChild.click();
@@ -10943,47 +10826,13 @@ async def aw_api_deposits(request):
 async def aw_api_user_act(request):
     tok, s = await asyncio.to_thread(_aw_auth, request, True)
     uid_s, act = request.match_info.get("uid", ""), request.match_info.get("act", "")
-    if not uid_s.isdigit() or act not in ("add", "sub", "ban", "unban", "resetbank", "resetpin", "editpayout"):
+    if not uid_s.isdigit() or act not in ("add", "sub", "ban", "unban", "resetbank"):
         return _aw_json({"err": "Yêu cầu không hợp lệ"}, 400)
     uid = int(uid_s)
     ip = _aw_ip(request)
     exists = await asyncio.to_thread(query, "SELECT 1 FROM users WHERE user_id=%s", (uid,))
     if not exists:
         return _aw_json({"err": "Không tìm thấy người dùng"}, 404)
-    if act in ("resetpin", "editpayout"):
-        try:
-            body = await request.json()
-        except Exception:
-            body = {}
-        if act == "resetpin":
-            pin = str(body.get("pin", "")).strip()
-            if not _valid_withdraw_pin(pin):
-                return _aw_json({"err": "PIN phải gồm 6–15 chữ số"}, 400)
-            await asyncio.to_thread(_withdraw_pin_set, uid, pin)
-            await asyncio.to_thread(_aw_log, s["user"], "RESET_WITHDRAW_PIN", f"ID {uid}", ip)
-            return _aw_json({"ok": True, "msg": "Đã đặt lại PIN rút tiền cho người dùng"})
-        try:
-            account_id = int(body.get("account_id", 0) or 0)
-        except Exception:
-            account_id = 0
-        bank = str(body.get("bank", "") or "").strip()[:50]
-        number = re.sub(r"\s+", "", str(body.get("number", "") or ""))[:40]
-        name = str(body.get("name", "") or "").strip()[:100]
-        if len(number) < 5 or len(name) < 2:
-            return _aw_json({"err": "Số tài khoản hoặc tên chủ tài khoản không hợp lệ"}, 400)
-        if account_id:
-            owned = await asyncio.to_thread(query, "SELECT method FROM user_payout_accounts WHERE id=%s AND user_id=%s", (account_id, uid))
-            if not owned:
-                return _aw_json({"err": "Không tìm thấy tài khoản liên kết của người dùng"}, 404)
-            method = str(owned[0][0] or "BANKING").upper()
-            if method not in SUPPORTED_PAYOUT_METHODS:
-                return _aw_json({"err": "Tài khoản thuộc phương thức đã ngừng hỗ trợ; hãy xoá khỏi hồ sơ"}, 400)
-            await asyncio.to_thread(query, "UPDATE user_payout_accounts SET bank_code=%s,account_number=%s,account_name=%s WHERE id=%s AND user_id=%s", (bank, number, name, account_id, uid))
-            await asyncio.to_thread(query, "UPDATE users SET bank=%s,stk=%s,name=%s,bank_linked=1 WHERE user_id=%s", (bank or method, number, name, uid))
-        else:
-            await asyncio.to_thread(query, "UPDATE users SET bank=%s,stk=%s,name=%s,bank_linked=1 WHERE user_id=%s", (bank, number, name, uid))
-        await asyncio.to_thread(_aw_log, s["user"], "EDIT_PAYOUT", f"ID {uid} account {account_id}", ip)
-        return _aw_json({"ok": True, "msg": "Đã cập nhật thông tin tài khoản nhận tiền"})
     if act in ("add", "sub"):
         try:
             body = await request.json()
@@ -11017,7 +10866,7 @@ async def aw_api_user_act(request):
 
 
 async def aw_api_user_delpayout(request):
-    """Xoá từng tài khoản nhận tiền đã liên kết của user."""
+    """Xoá từng tài khoản nhận tiền (Ngân hàng / MoMo / ZaloPay) của user: 1 hoặc tối đa 3 tài khoản mỗi lần."""
     tok, s = await asyncio.to_thread(_aw_auth, request, True)
     uid_s = request.match_info.get("uid", "")
     if not uid_s.isdigit():
@@ -11264,7 +11113,6 @@ def _aw_user_full_sync(uid):
         "bought_n": int(bought[0] or 0), "bought_sum": int(bought[1] or 0), "bought_used": int(bought[2] or 0),
         "received_n": int(received[0] or 0), "received_sum": int(received[1] or 0),
         "payouts": [{"id": int(r[6]), "method": r[0], "bank": r[1], "number": r[2], "name": r[3], "at": _aw_jsafe(r[4]), "default": bool(r[5])} for r in payouts],
-        "withdraw_pin_set": bool(query("SELECT 1 FROM user_withdraw_pins WHERE user_id=%s", (uid,))),
     }
 
 
@@ -11757,6 +11605,7 @@ def _awp_control_sync():
         "promo_pct": int(get_setting("promo_pct", PROMO_PCT) or PROMO_PCT),
         "promo_text": get_setting("promo_group_text", "") or "",
         "payout_channels": [
+            {"key": "mt_rut_momo", "name": "MOMO", "mt": check_mt("mt_rut_momo")},
             {"key": "mt_rut_zalopay", "name": "ZALOPAY", "mt": check_mt("mt_rut_zalopay")},
             {"key": "mt_rut_banking", "name": "BANKING", "mt": check_mt("mt_rut_banking")},
         ],
@@ -11770,7 +11619,7 @@ async def awp_api_control(request):
 
 def _awp_mt_keys():
     keys = {v[0] for v in ADMIN_GAMES.values()} | {v[0] for v in ADMIN_FEATURES.values()}
-    return keys | {"system_killed", "system_maintenance", "mt_tongbao", "mt_rut_zalopay", "mt_rut_banking"}
+    return keys | {"system_killed", "system_maintenance", "mt_tongbao", "mt_rut_momo", "mt_rut_zalopay", "mt_rut_banking"}
 
 
 async def awp_api_mt(request):
@@ -13669,6 +13518,101 @@ for _old, _new in (("['log','Nhật ký'],", "['log','Nhật ký'],['custom','Tu
     if _old not in _AW_JS: print(f"[tuỳ biến] CẢNH BÁO: thiếu đoạn {_old}")
     _AW_JS = _AW_JS.replace(_old, _new, 1)
 
+
+
+# ================= GỘP MENU WEB ADMIN THÀNH NHÓM + SẮP XẾP LẠI NÚT =================
+# Chỉ đổi cách điều hướng/giao diện: 19 mục rời -> 7 nhóm, mục con hiện thành thanh chọn nhanh bên dưới.
+# Mọi trang (view), API, quyền admin phụ đều GIỮ NGUYÊN nên không mất tính năng nào.
+_GM_JS_NAV = r"""function nav(){
+  var n=document.getElementById('nav'),sn=document.getElementById('subnav');
+  if(!sn){sn=document.createElement('nav');sn.id='subnav';n.parentNode.insertBefore(sn,n.nextSibling);}
+  n.innerHTML='';sn.innerHTML='';sn.style.display='none';
+  NAVG.forEach(function(g){
+    var subs=g[3].filter(function(t){return tabOk(t[0]);});if(!subs.length)return;
+    var isCur=subs.some(function(t){return t[0]===cur;});
+    if(isCur)NAVSEL[g[0]]=cur;
+    var b=document.createElement('button');
+    b.innerHTML='<span class="ni">'+g[1]+'</span>'+g[2];
+    if(isCur)b.className='on';
+    b.onclick=function(){
+      var k=NAVSEL[g[0]];
+      if(!k||!subs.some(function(t){return t[0]===k;}))k=subs[0][0];
+      cur=k;nav();load();
+    };
+    n.appendChild(b);
+    if(isCur&&subs.length>1){
+      sn.style.display='flex';
+      subs.forEach(function(t){
+        var c=document.createElement('button');c.textContent=t[1];
+        if(t[0]===cur)c.className='on';
+        c.onclick=function(){cur=t[0];nav();load();};
+        sn.appendChild(c);
+      });
+    }
+  });
+}
+"""
+
+_GM_JS_GROUPS = r"""var NAVG=[
+ ['stats','📊','Tổng quan',[['stats','Tổng quan']]],
+ ['money','💸','Giao dịch',[['wd','Rút tiền'],['dep','Nạp tiền'],['dupe','Trùng tên rút']]],
+ ['users','👥','Người dùng',[['user','Tra cứu & quản lý'],['fan','Duyệt Fan'],['interaction','Tương tác']]],
+ ['gifts','🎁','Giftcode',[['gift','Quản lý code'],['unused','Code chưa dùng'],['streak','Top dây thắng/thua']]],
+ ['game','🎮','Game',[['room','Theo dõi Room'],['tx3d','Ép TX3D']]],
+ ['sys','⚙️','Hệ thống',[['ctl','Điều khiển'],['bc','Thông báo'],['custom','Tuỳ biến bot'],['reset','Reset']]],
+ ['adm','🛡️','Quản trị',[['exp','Xuất file'],['log','Nhật ký'],['admins','Tạo admin']]]
+];
+var NAVSEL={};
+function tabOk(k){return k==='admins'?isOwner:(isOwner||allowed[(k==='unused'||k==='streak'||k==='interaction')?'gift':k]);}
+"""
+
+_GM_CSS = r"""
+/* ===== Menu nhóm + thanh mục con ===== */
+#nav{display:flex;gap:8px;overflow-x:auto;padding:12px 0 8px;scrollbar-width:none}
+#nav::-webkit-scrollbar,#subnav::-webkit-scrollbar,#snav::-webkit-scrollbar{display:none}
+#nav button{display:inline-flex;align-items:center;gap:7px;padding:10px 16px;border-radius:12px;font-weight:600;font-size:14px;transition:.15s}
+#nav button:hover{color:var(--tx);border-color:var(--pri)}
+#nav button.on{box-shadow:0 4px 14px rgba(79,140,255,.35)}
+#nav .ni{font-size:16px;line-height:1}
+#subnav{display:flex;gap:4px;overflow-x:auto;padding:4px;margin:2px 0 12px;background:var(--card);border:1px solid var(--line);border-radius:12px;width:fit-content;max-width:100%;scrollbar-width:none}
+#subnav button{background:transparent;border:0;color:var(--mut);padding:8px 14px;border-radius:9px;font-size:13.5px;font-weight:600;white-space:nowrap;cursor:pointer;transition:.15s}
+#subnav button:hover{color:var(--tx)}
+#subnav button.on{background:var(--pri);color:#fff}
+#snav{gap:6px;padding:10px 0}
+@media(min-width:900px){#nav{flex-wrap:wrap;overflow:visible}}
+/* ===== Nút bấm gọn, đều, dễ bấm ===== */
+.btn{min-height:38px;line-height:1.2;font-weight:600;transition:filter .15s,transform .05s}
+.btn:hover:not(:disabled){filter:brightness(1.12)}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.acts{gap:10px;align-items:center}
+.acts .btn{min-width:120px}
+tr:hover td{background:rgba(255,255,255,.025)}
+@media(max-width:620px){
+  .acts .btn{flex:1 1 calc(50% - 10px);min-width:0}
+  .inl .btn{flex:1 1 100%}
+  #nav button{padding:9px 13px}
+}
+"""
+
+
+def _gm_apply():
+    global _AW_JS, _AW_CSS, _AW_APP_PAGE
+    js = _AW_JS
+    # 1) Thay hàm nav() cũ bằng nav() theo nhóm (+ khai báo nhóm).
+    a, b = js.find("function nav(){"), js.find("function load(){")
+    if a < 0 or b < a:
+        print("[gộp menu] CẢNH BÁO: không tìm thấy hàm nav()/load() trong _AW_JS, giữ menu cũ")
+    else:
+        js = js[:a] + _GM_JS_GROUPS + _GM_JS_NAV + "\n" + js[b:]
+        _AW_JS = js
+    # 2) Thêm CSS.
+    _AW_CSS = _AW_CSS + _GM_CSS
+    # 3) Thêm thanh mục con ngay dưới menu chính.
+    if '<nav id="nav"></nav>' in _AW_APP_PAGE:
+        _AW_APP_PAGE = _AW_APP_PAGE.replace('<nav id="nav"></nav>', '<nav id="nav"></nav><nav id="subnav"></nav>', 1)
+
+
+_gm_apply()
 
 
 async def start_webhook_server():
@@ -18236,8 +18180,6 @@ application.add_handler(CommandHandler("baodanh", fan_baodanh))
 application.add_handler(CommandHandler("lienket", lien_ket))
 application.add_handler(CommandHandler("taikhoan", taikhoan_cmd))
 application.add_handler(CommandHandler("rut", rut))
-application.add_handler(CommandHandler("datpin", datpin_cmd))
-application.add_handler(CommandHandler("doipin", doipin_cmd))
 application.add_handler(CommandHandler("nap", nap_cmd))
 application.add_handler(CommandHandler("code", nhap_code))
 application.add_handler(CommandHandler("his", history_pro))
