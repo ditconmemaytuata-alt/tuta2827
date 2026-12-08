@@ -45,6 +45,13 @@ GROUP_GIAOLUU_LINK = "https://t.me/vlxx_sangame"   # Nhóm giao lưu (hiện ở
 CHANNEL_CODE_LINK = "https://t.me/thongbaocvx"       # Kênh phát code (hiện ở /start)
 START_IMAGE = os.getenv("START_IMAGE", "cavoixanh_sangame.jpg")   # Ảnh banner /start
 MIN_WITHDRAW = 50000
+MIN_DEPOSIT = 10000
+MIN_BET = 1000
+MIN_TRANSFER = 1000
+CSKH = ""   # username CSKH, sửa trên web admin
+
+def cskh_url():
+    return f"https://t.me/{CSKH}"
 MIN_DEPOSIT_FEATURES = 200000   # tổng nạp phải TRÊN mức này mới được mua giftcode / chuyển tiền
 LOG_GROUP_ID = -1003663678808
 
@@ -1898,7 +1905,7 @@ def deposit_menu_content(uid):
     
     caption = (
         f'{ce("💰")} <b>CHỌN MỆNH GIÁ NẠP TIỀN</b>\n\n'
-        f'{ce("💰")} Nạp tối thiểu: <b>10.000 đ</b>\n'
+        f'{ce("💰")} Nạp tối thiểu: <b>{fmt_money(MIN_DEPOSIT)} đ</b>\n'
         f'{ce("💰")} Nạp tối đa: <b>100.000.000 đ</b>\n\n'
         f'Bấm vào mệnh giá bên dưới để nạp tiền qua <b>Chuyển khoản Ngân hàng</b>.\n\n'
         f'{ce("📌")} <b>CÁCH LẤY THÔNG TIN NẠP:</b>\n\n'
@@ -1909,7 +1916,7 @@ def deposit_menu_content(uid):
         f'{ce("✅")} Chuyển đúng <b>SỐ TIỀN</b> và <b>NỘI DUNG</b> được cung cấp.\n'
         f'{ce("✅")} Mỗi lần nạp cần lấy thông tin <b>MỚI</b>.\n'
         f'{ce("❌")} Không dùng thông tin cũ cho giao dịch sau.\n'
-        f'{ce("💰")} Nạp tối thiểu: <b>10.000 đ</b>'
+        f'{ce("💰")} Nạp tối thiểu: <b>{fmt_money(MIN_DEPOSIT)} đ</b>'
     )
     qr_url, _, _ = get_deposit_info(uid, 0)
     return qr_url, caption, kb
@@ -2954,7 +2961,7 @@ async def mua_gift_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         f'{ce("🛒")} <b>Mua giftcode theo cú pháp:</b>\n'
         f'<code>/muagift [số lượng] [giá trị mỗi code]</code>\n'
         f'VD: <code>/muagift 5 20000</code> hoặc <code>/muagift 3 5000</code>\n\n'
-        f'{ce("⚠️")} Phí 5%. Mệnh giá mỗi code tối thiểu 1.000đ. Cần tổng nạp >200k.\n'
+        f'{ce("⚠️")} Phí 5%. Mệnh giá mỗi code tối thiểu 1.000đ. Cần tổng nạp >{fmt_money(MIN_DEPOSIT_FEATURES)}đ.\n'
         f'{ce("🎯")} Code mua chỉ cần cược <b>x1</b> vòng. Code được gửi ngay sau khi mua.'
     )
     if len(args) < 2:
@@ -4121,8 +4128,8 @@ async def place_bet_in_group(bot, user_id, group_id, choice, amount, username=""
     balance = get_balance(user_id)
     if balance < amount:
         return False, f'{ce("❌")} Số dư không đủ! Cần <code>{fmt_money(amount)}đ</code> nhưng chỉ có <code>{fmt_money(balance)}đ</code>.'
-    if amount < 1000:
-        return False, f'{ce("❌")} Số tiền cược tối thiểu là <code>1,000đ</code>!'
+    if amount < MIN_BET:
+        return False, f'{ce("❌")} Số tiền cược tối thiểu là <code>{fmt_money(MIN_BET)}đ</code>!'
 
     bet_key = f"{user_id}_{choice}"
     if bet_key in game["bets"]:
@@ -4194,8 +4201,8 @@ async def place_anonymous_bet(bot, user_id, group_id, choice, amount):
     balance = get_balance(user_id)
     if balance < amount:
         return False, f'{ce("❌")} Số dư không đủ! Cần <code>{fmt_money(amount)}đ</code> nhưng chỉ có <code>{fmt_money(balance)}đ</code>.'
-    if amount < 1000:
-        return False, f'{ce("❌")} Số tiền cược tối thiểu là <code>1,000đ</code>!'
+    if amount < MIN_BET:
+        return False, f'{ce("❌")} Số tiền cược tối thiểu là <code>{fmt_money(MIN_BET)}đ</code>!'
 
     bet_key = f"{user_id}_{choice}"
     if bet_key in game["bets"]:
@@ -4333,8 +4340,8 @@ async def play_xucxac_don(update, ctx, choice_code, amount):
         return await update.effective_message.reply_text(BANK_LINK_REQUIRED_MSG, parse_mode=ParseMode.HTML)
     if check_mt('mt_xucxac_don') and uid not in ADMIN_IDS:
         return await update.effective_message.reply_text(f'{ce("⚙️")} Game Xúc Xắc Đơn đang bảo trì!', parse_mode=ParseMode.HTML)
-    if amount < 1000:
-        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là 1.000đ!', parse_mode=ParseMode.HTML)
+    if amount < MIN_BET:
+        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là {fmt_money(MIN_BET)}đ!', parse_mode=ParseMode.HTML)
     if not sub_money(uid, amount, f"Cược Xúc Xắc Đơn {choice_code}"):
         return await update.effective_message.reply_text(f'{ce("❌")} Bạn không đủ số dư.', parse_mode=ParseMode.HTML)
     _bal0 = bal_pre(uid)
@@ -4390,8 +4397,8 @@ async def play_longho(update, ctx, choice, amount):
         return await update.effective_message.reply_text(BANK_LINK_REQUIRED_MSG, parse_mode=ParseMode.HTML)
     if check_mt('mt_longho') and uid not in ADMIN_IDS:
         return await update.effective_message.reply_text(f'{ce("⚙️")} Game Long Hổ đang bảo trì!', parse_mode=ParseMode.HTML)
-    if amount < 1000:
-        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là 1.000đ!', parse_mode=ParseMode.HTML)
+    if amount < MIN_BET:
+        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là {fmt_money(MIN_BET)}đ!', parse_mode=ParseMode.HTML)
     if not sub_money(uid, amount, f"Cược Long Hổ {choice.upper()}"):
         return await update.effective_message.reply_text(f'{ce("❌")} Bạn không đủ số dư.', parse_mode=ParseMode.HTML)
     _bal0 = bal_pre(uid)
@@ -4468,8 +4475,8 @@ async def play_minipoker(update, ctx, amount):
         return await update.effective_message.reply_text(BANK_LINK_REQUIRED_MSG, parse_mode=ParseMode.HTML)
     if check_mt('mt_minipoker') and uid not in ADMIN_IDS:
         return await update.effective_message.reply_text(f'{ce("⚙️")} Game Mini Poker đang bảo trì!', parse_mode=ParseMode.HTML)
-    if amount < 1000:
-        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là 1.000đ!', parse_mode=ParseMode.HTML)
+    if amount < MIN_BET:
+        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là {fmt_money(MIN_BET)}đ!', parse_mode=ParseMode.HTML)
     if not sub_money(uid, amount, f"Cược Mini Poker"):
         return await update.effective_message.reply_text(f'{ce("❌")} Bạn không đủ số dư.', parse_mode=ParseMode.HTML)
     _bal0 = bal_pre(uid)
@@ -4546,8 +4553,8 @@ async def play_baccarat(update, ctx, choice, amount):
         return await update.effective_message.reply_text(BANK_LINK_REQUIRED_MSG, parse_mode=ParseMode.HTML)
     if check_mt('mt_baccarat') and uid not in ADMIN_IDS:
         return await update.effective_message.reply_text(f'{ce("⚙️")} Game Baccarat đang bảo trì!', parse_mode=ParseMode.HTML)
-    if amount < 1000:
-        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là 1.000đ!', parse_mode=ParseMode.HTML)
+    if amount < MIN_BET:
+        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là {fmt_money(MIN_BET)}đ!', parse_mode=ParseMode.HTML)
     if not sub_money(uid, amount, f"Cược Baccarat {choice.upper()}"):
         return await update.effective_message.reply_text(f'{ce("❌")} Bạn không đủ số dư.', parse_mode=ParseMode.HTML)
     _bal0 = bal_pre(uid)
@@ -4622,8 +4629,8 @@ async def play_xocdia4(update, ctx, choice, amount):
         return await update.effective_message.reply_text(BANK_LINK_REQUIRED_MSG, parse_mode=ParseMode.HTML)
     if check_mt('mt_xocdia4') and uid not in ADMIN_IDS:
         return await update.effective_message.reply_text(f'{ce("⚙️")} Game Xóc Đĩa 4 Vị đang bảo trì!', parse_mode=ParseMode.HTML)
-    if amount < 1000:
-        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là 1.000đ!', parse_mode=ParseMode.HTML)
+    if amount < MIN_BET:
+        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là {fmt_money(MIN_BET)}đ!', parse_mode=ParseMode.HTML)
     if not sub_money(uid, amount, f"Cược Xóc Đĩa 4 Vị {choice.upper()}"):
         return await update.effective_message.reply_text(f'{ce("❌")} Bạn không đủ số dư.', parse_mode=ParseMode.HTML)
     _bal0 = bal_pre(uid)
@@ -4677,8 +4684,8 @@ async def play_taixiumd5(update, ctx, choice, amount):
         return await update.effective_message.reply_text(BANK_LINK_REQUIRED_MSG, parse_mode=ParseMode.HTML)
     if check_mt('mt_taixiumd5') and uid not in ADMIN_IDS:
         return await update.effective_message.reply_text(f'{ce("⚙️")} Game Tài Xỉu Windom đang bảo trì!', parse_mode=ParseMode.HTML)
-    if amount < 1000:
-        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là 1.000đ!', parse_mode=ParseMode.HTML)
+    if amount < MIN_BET:
+        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là {fmt_money(MIN_BET)}đ!', parse_mode=ParseMode.HTML)
     if not sub_money(uid, amount, f"Cược Tài Xỉu Windom {choice.upper()}"):
         return await update.effective_message.reply_text(f'{ce("❌")} Bạn không đủ số dư.', parse_mode=ParseMode.HTML)
     _bal0 = bal_pre(uid)
@@ -4743,8 +4750,8 @@ async def play_baucua(update, ctx, choice, amount):
         return await update.effective_message.reply_text(BANK_LINK_REQUIRED_MSG, parse_mode=ParseMode.HTML)
     if check_mt('mt_baucua') and uid not in ADMIN_IDS:
         return await update.effective_message.reply_text(f'{ce("⚙️")} Game Bầu Cua đang bảo trì!', parse_mode=ParseMode.HTML)
-    if amount < 1000:
-        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là 1.000đ!', parse_mode=ParseMode.HTML)
+    if amount < MIN_BET:
+        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là {fmt_money(MIN_BET)}đ!', parse_mode=ParseMode.HTML)
     if not sub_money(uid, amount, f"Cược Bầu Cua {choice.upper()}"):
         return await update.effective_message.reply_text(f'{ce("❌")} Bạn không đủ số dư.', parse_mode=ParseMode.HTML)
     _bal0 = bal_pre(uid)
@@ -4800,8 +4807,8 @@ async def play_xocdia6(update, ctx, choice, amount):
         return await update.effective_message.reply_text(BANK_LINK_REQUIRED_MSG, parse_mode=ParseMode.HTML)
     if check_mt('mt_xocdia6') and uid not in ADMIN_IDS:
         return await update.effective_message.reply_text(f'{ce("⚙️")} Game Xóc Đĩa 6 Vị đang bảo trì!', parse_mode=ParseMode.HTML)
-    if amount < 1000:
-        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là 1.000đ!', parse_mode=ParseMode.HTML)
+    if amount < MIN_BET:
+        return await update.effective_message.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là {fmt_money(MIN_BET)}đ!', parse_mode=ParseMode.HTML)
     if not sub_money(uid, amount, f"Cược Xóc Đĩa 6 Vị {choice.upper()}"):
         return await update.effective_message.reply_text(f'{ce("❌")} Bạn không đủ số dư.', parse_mode=ParseMode.HTML)
     _bal0 = bal_pre(uid)
@@ -4868,8 +4875,8 @@ async def chuyen_tien_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     try:
         target_id = int(args[0])
         amount = int(args[1])
-        if amount < 1000:
-            return await msg_obj.reply_text(f'{ce("❌")} Số tiền chuyển tối thiểu là 1.000đ!', parse_mode=ParseMode.HTML)
+        if amount < MIN_TRANSFER:
+            return await msg_obj.reply_text(f'{ce("❌")} Số tiền chuyển tối thiểu là {fmt_money(MIN_TRANSFER)}đ!', parse_mode=ParseMode.HTML)
         if target_id == uid:
             return await msg_obj.reply_text(f'{ce("❌")} Không thể tự chuyển tiền cho chính mình!', parse_mode=ParseMode.HTML)
 
@@ -5682,8 +5689,8 @@ async def nap_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         else:
             amount = int(arg)
 
-        if amount < 10000:
-            return await msg_obj.reply_text(f'{ce("❌")} Số tiền nạp tối thiểu là 10,000đ!', parse_mode=ParseMode.HTML)
+        if amount < MIN_DEPOSIT:
+            return await msg_obj.reply_text(f'{ce("❌")} Số tiền nạp tối thiểu là {fmt_money(MIN_DEPOSIT)}đ!', parse_mode=ParseMode.HTML)
         if amount > 100000000:
             return await msg_obj.reply_text(f'{ce("❌")} Số tiền nạp tối đa là 100.000.000đ!', parse_mode=ParseMode.HTML)
 
@@ -5997,7 +6004,7 @@ async def handle(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             [btn("Nhận thưởng", "💰", callback_data="acc_nhan_thuong"), btn("Chuyển tiền", "💸", callback_data="acc_chuyen_tien")],
             [btn("Vip Premium", "👑", callback_data="acc_vip"), btn("Fan cứng nhận thưởng", "🔥", callback_data="acc_fan_cung")],
             [btn("Nạp tích lũy nhận thưởng", "🪙", callback_data="acc_tich_luy")],
-            [btn("Hỗ trợ vấn đề", "🆘", url="https://t.me/dgfrutil")]
+            *([[btn("Hỗ trợ vấn đề", "🆘", url=cskh_url())]] if CSKH else [])
         ])
 
         msg = (
@@ -6182,7 +6189,7 @@ async def main_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                     arg = parts[1].lower()
                     try:
                         amount = parse_bet_amount(arg, uid)
-                        if amount is not None and amount >= 1000:
+                        if amount is not None and amount >= MIN_BET:
                             success, msg = await place_anonymous_bet(ctx.bot, uid, GROUP_IDS[0], choice, amount)
                             await reply_bet_notice(update.effective_message, msg, success, private=True)
                             return
@@ -6361,8 +6368,8 @@ async def naptien_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     try:
         target_id = int(ctx.args[0])
         amount = int(ctx.args[1])
-        if amount < 10000:
-            await update.effective_message.reply_text(f'{ce("❌")} Số tiền nạp tối thiểu là <code>10,000đ</code>!', parse_mode=ParseMode.HTML)
+        if amount < MIN_DEPOSIT:
+            await update.effective_message.reply_text(f'{ce("❌")} Số tiền nạp tối thiểu là <code>{fmt_money(MIN_DEPOSIT)}đ</code>!', parse_mode=ParseMode.HTML)
             return
         now_str = get_vietnam_datetime_db()
         get_user(target_id)
@@ -8146,8 +8153,8 @@ async def play_tgdice(update, ctx, g, code, amount):
     bet = _tg_bet(g, code)
     if c.get("bets") and not bet:
         return await msg.reply_text(f'{ce("❌")} Cửa cược không hợp lệ!', parse_mode=ParseMode.HTML)
-    if amount < 1000:
-        return await msg.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là 1.000đ!', parse_mode=ParseMode.HTML)
+    if amount < MIN_BET:
+        return await msg.reply_text(f'{ce("❌")} Số tiền cược tối thiểu là {fmt_money(MIN_BET)}đ!', parse_mode=ParseMode.HTML)
     note = f'{c["note"]} {bet[0]}' if bet else c["note"]
     if not sub_money(uid, amount, f"Cược {note}"):
         return await msg.reply_text(f'{ce("❌")} Bạn không đủ số dư.', parse_mode=ParseMode.HTML)
@@ -9278,7 +9285,7 @@ async def handle_game_callbacks(update: Update, ctx: ContextTypes.DEFAULT_TYPE, 
             amount = get_balance(uid) if a == "max" else int(a)
         except ValueError:
             return await q.answer("Số tiền không hợp lệ!", show_alert=True)
-        if amount < 1000:
+        if amount < MIN_BET:
             return await q.answer("❌ Số dư không đủ (tối thiểu 1.000đ)!", show_alert=True)
         await q.answer("🎲 Đang chơi...")
         return await run_game(update, ctx, g, c, amount)
@@ -9562,12 +9569,12 @@ async def handle_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if d.startswith("dep_"):
         if d == "dep_support":
             await q.answer()
-            return await q.message.reply_text(f'{ce("🔔")} <b>HỖ TRỢ NẠP TIỀN</b>\n\nVui lòng liên hệ CSKH: @dgfrutil\nHoặc dùng lệnh <code>/nap [số_tiền]</code> để tạo QR.', parse_mode=ParseMode.HTML)
+            return await q.message.reply_text(f'{ce("🔔")} <b>HỖ TRỢ NẠP TIỀN</b>\n\nVui lòng liên hệ CSKH: {("@" + CSKH) if CSKH else "(chưa cập nhật)"}\nHoặc dùng lệnh <code>/nap [số_tiền]</code> để tạo QR.', parse_mode=ParseMode.HTML)
         try:
             await q.answer()
             amount = int(d.split("_")[1])
-            if amount < 10000 or amount > 100000000:
-                return await q.message.reply_text("Số tiền nạp phải từ 10.000đ đến 100.000.000đ.")
+            if amount < MIN_DEPOSIT or amount > 100000000:
+                return await q.message.reply_text(f"Số tiền nạp phải từ {fmt_money(MIN_DEPOSIT)}đ đến 100.000.000đ.")
             # Chống spam lệnh nạp: đang có lệnh còn hiệu lực thì phải chờ; quá 5 mã chưa nạp => khóa ẩn.
             _gate, _info = nap_order_gate(uid)
             if _gate == "banned":
@@ -11796,9 +11803,9 @@ async def awp_api_naptien(request):
     b = await _awp_body(request)
     try:
         uid = int(str(b.get("uid", "")).strip())
-        amount = _awp_int(b.get("amount"), 10000, 10 ** 10)
+        amount = _awp_int(b.get("amount"), MIN_DEPOSIT, 10 ** 10)
     except (ValueError, TypeError):
-        return _aw_json({"err": "ID hoặc số tiền không hợp lệ (tối thiểu 10.000đ)"}, 400)
+        return _aw_json({"err": f"ID hoặc số tiền không hợp lệ (tối thiểu {fmt_money(MIN_DEPOSIT)}đ)"}, 400)
     if not await asyncio.to_thread(query, "SELECT 1 FROM users WHERE user_id=%s", (uid,)):
         return _aw_json({"err": "Không tìm thấy người dùng"}, 404)
     await asyncio.to_thread(
@@ -12883,6 +12890,8 @@ def admin_web_plus_register(app):
     r.add_get("/admin/api/vcall/preview", awp_api_vcall_preview)
     r.add_post("/admin/api/vcall", awp_api_vcall)
     r.add_get("/admin/api/export/{kind}", awp_api_export)
+    r.add_get("/admin/api/custom", cz_api_get)
+    r.add_post("/admin/api/custom", cz_api_set)
 
 
 # ---------- Giao diện: JS bổ sung (được ghép vào _AW_JS lúc khởi động) ----------
@@ -13284,6 +13293,231 @@ def _awp_patch_js(js):
 
 
 _AW_JS = _awp_patch_js(_AW_JS)
+
+
+# ================= TUỲ BIẾN TỪ WEB ADMIN: cài đặt / chữ nút / emoji =================
+import ast as _ast, json as _json
+_CZ_FIELDS = [("CSKH","Username CSKH"),("MIN_DEPOSIT","Min nạp"),("MIN_WITHDRAW","Min rút"),("MIN_BET","Min cược (game chat)"),
+    ("TX3D_MIN_BET","Min cược TX3D"),("MIN_TRANSFER","Min chuyển tiền"),("MIN_DEPOSIT_FEATURES","Tổng nạp để mua code/chuyển tiền"),
+    ("WELCOME_BONUS","Tiền tặng người mới"),("WELCOME_WAGER_MULT","Vòng cược tiền tặng"),("ROOM_LINK","Link room"),
+    ("GROUP_GIAOLUU_LINK","Link nhóm giao lưu"),("CHANNEL_CODE_LINK","Kênh phát code"),("SESSION_HISTORY_URL","Link lịch sử phiên"),
+    ("BANK_ID","Mã BIN ngân hàng nạp"),("ACCOUNT_NO","Số tài khoản nạp"),("ACCOUNT_NAME","Tên chủ tài khoản")]
+_CZ_DEF = {k: globals()[k] for k, _ in _CZ_FIELDS}
+def _cz_load(key):
+    try: return _json.loads(get_setting(key) or "{}")
+    except Exception: return {}
+_CZ_BTN = _cz_load("cz_btn")     # khoá -> {"t": chữ mới, "i": id icon mới}
+_CZ_EMO = _cz_load("cz_emo")     # id cũ -> id mới
+_CZ_SEEN = _cz_load("cz_seen")   # khoá -> {"i": id gốc, "r": 1 nếu là nút bàn phím}
+for _k, _v in _cz_load("cz_cfg").items():
+    if _k in _CZ_DEF: globals()[_k] = _v
+_CZ_NUM = re.compile(r"\d(?:[\d.,]*\d)?")
+def _cz_save(key, obj): set_setting(key, _json.dumps(obj, ensure_ascii=False))
+def _cz_see(text, icon, reply):
+    k = _CZ_NUM.sub("{n}", text)
+    if k not in _CZ_SEEN and len(_CZ_SEEN) < 800:
+        _CZ_SEEN[k] = {"i": icon or "", "r": int(reply)}
+        return k, True
+    return k, False
+
+def _cz_seed():
+    try:
+        tree = _ast.parse(open(__file__, encoding="utf-8").read())
+        for n in _ast.walk(tree):
+            if not (isinstance(n, _ast.Call) and isinstance(n.func, _ast.Name) and n.args): continue
+            f = n.func.id
+            if f not in ("btn","btn_id","kbtn","kbtn_id","InlineKeyboardButton"): continue
+            a = [x.value if isinstance(x, _ast.Constant) else None for x in n.args[:2]]
+            if not isinstance(a[0], str): continue
+            text, second, icon = a[0], (a[1] if len(a) > 1 else None), ""
+            if f in ("btn_id","kbtn_id"): icon = second or ""
+            elif f in ("btn","kbtn"):
+                icon = _icon_id(second) or ""
+                if second and not icon: text = f"{second} {text}"
+            if f in ("btn","btn_id","InlineKeyboardButton"):
+                b = InlineKeyboardButton(text, callback_data="x", api_kwargs={"icon_custom_emoji_id": icon} if icon else None)
+                text, icon = b.text, b.api_kwargs.get("icon_custom_emoji_id", "")
+            _cz_see(text, icon, f.startswith("kbtn"))
+    except Exception as e:
+        print(f"[tuỳ biến] không quét được nút: {e}")
+
+def _cz_markup(m):
+    reply = isinstance(m, _tg.ReplyKeyboardMarkup)
+    if not (reply or isinstance(m, _tg.InlineKeyboardMarkup)): return m
+    rows, new = [], False
+    for row in (m.keyboard if reply else m.inline_keyboard):
+        out = []
+        for b in row:
+            d = b.to_dict()
+            icon = str(d.get("icon_custom_emoji_id") or "")
+            cb = str(d.get("callback_data") or "")
+            if cb.startswith(("adm", "uh_", "rp")):   # nút nội bộ admin chứa dữ liệu động
+                k = _CZ_NUM.sub("{n}", b.text)
+            else:
+                k, added = _cz_see(b.text, icon, reply)
+                new = new or added
+            c = _CZ_BTN.get(k, {})
+            if c.get("t"):
+                nums = iter(_CZ_NUM.findall(b.text))
+                d["text"] = re.sub(r"\{n\}", lambda _: next(nums, ""), c["t"])
+            icon = c.get("i") or _CZ_EMO.get(icon, icon)
+            if icon == "0": d.pop("icon_custom_emoji_id", None)
+            elif icon: d["icon_custom_emoji_id"] = icon
+            cls = _tg.KeyboardButton if reply else _tg.InlineKeyboardButton
+            extra = {x: d.pop(x) for x in ("icon_custom_emoji_id", "style") if x in d}
+            for x in ("web_app","login_url","copy_text","switch_inline_query_chosen_chat","callback_game","request_poll","request_users","request_chat"):
+                if x in d: d[x] = getattr(b, x)
+            out.append(cls(api_kwargs=extra or None, **d))
+        rows.append(out)
+    if new:
+        try: _cz_save("cz_seen", _CZ_SEEN)
+        except Exception: pass
+    if reply:
+        return _tg.ReplyKeyboardMarkup(rows, resize_keyboard=m.resize_keyboard, one_time_keyboard=m.one_time_keyboard,
+            selective=m.selective, input_field_placeholder=m.input_field_placeholder, is_persistent=m.is_persistent)
+    return _tg.InlineKeyboardMarkup(rows)
+
+def _cz_text(s):
+    if _CZ_EMO and isinstance(s, str) and "emoji-id=" in s:
+        return re.sub(r'emoji-id="(\d+)"', lambda m: f'emoji-id="{_CZ_EMO.get(m.group(1), m.group(1))}"', s)
+    return s
+
+def _cz_wrap(name):
+    orig = getattr(_tg.Bot, name, None)
+    if orig is None: return
+    @functools.wraps(orig)
+    async def w(self, *a, **kw):
+        try:
+            if kw.get("reply_markup") is not None: kw["reply_markup"] = _cz_markup(kw["reply_markup"])
+            for x in ("text", "caption"):
+                if x in kw: kw[x] = _cz_text(kw[x])
+        except Exception as e:
+            print(f"[tuỳ biến] bỏ qua: {e}")
+        # emoji trong nội dung được premiumize ở lớp trong, nên thay ID cả ở lớp gửi cuối
+        return await orig(self, *a, **kw)
+    setattr(_tg.Bot, name, w)
+
+# Lớp thay ID emoji nằm ở bước gửi cuối cùng (sau khi premiumize)
+_cz_orig_post = _tg.Bot._post
+async def _cz_post(self, endpoint, data=None, *a, **kw):
+    if data and _CZ_EMO:
+        for x in ("text", "caption"):
+            if x in data: data[x] = _cz_text(data[x])
+    return await _cz_orig_post(self, endpoint, data, *a, **kw)
+_tg.Bot._post = _cz_post
+for _m in ("send_message","edit_message_text","edit_message_caption","edit_message_reply_markup","edit_message_media",
+           "send_photo","send_document","send_animation","send_video","send_audio","send_voice","send_dice","copy_message"):
+    _cz_wrap(_m)
+_cz_seed()
+
+async def _cz_rewrite(update, ctx):
+    """Nút bàn phím đã đổi tên -> trả về chữ gốc để code cũ vẫn nhận ra."""
+    msg = update.message
+    if not msg or not msg.text: return
+    for k, c in _CZ_BTN.items():
+        if c.get("t") == msg.text.strip() and _CZ_SEEN.get(k, {}).get("r"):
+            with msg._unfrozen(): msg.text = k
+            return
+
+def _cz_owner(request, csrf=False):
+    tok, s = _aw_auth(request, csrf)
+    if not s.get("owner"):
+        raise web.HTTPForbidden(text='{"err":"Chỉ admin chính được dùng"}', content_type="application/json")
+    return s
+
+async def cz_api_get(request):
+    _cz_owner(request)
+    ids = {}
+    for e, i in CUSTOM_EMOJI.items(): ids.setdefault(str(i), e)
+    for e, i in GAME_ICON.values(): ids.setdefault(i, e)
+    for v in _CZ_SEEN.values():
+        if v["i"]: ids.setdefault(v["i"], "nút")
+    return _aw_json({
+        "cfg": [{"k": k, "l": l, "v": str(globals()[k]), "d": str(_CZ_DEF[k])} for k, l in _CZ_FIELDS],
+        "btn": [{"k": k, "t": _CZ_BTN.get(k, {}).get("t", ""), "i": _CZ_BTN.get(k, {}).get("i", ""), "d": v["i"], "r": v["r"]} for k, v in _CZ_SEEN.items()],
+        "emo": [{"k": i, "e": e, "v": _CZ_EMO.get(i, "")} for i, e in ids.items()]})
+
+async def _cz_check_id(i):
+    if not i or i == "0": return
+    if not re.fullmatch(r"\d{5,25}", i): raise ValueError("ID emoji phải là dãy số")
+    if not await _bot_instance.get_custom_emoji_stickers([i]): raise ValueError("ID emoji không tồn tại")
+
+def _cz_value(k, v):
+    d = _CZ_DEF[k]
+    if k == "CSKH":
+        v = re.sub(r"^(https?://)?(t\.me/)?@?", "", v)
+        if v and not re.fullmatch(r"[A-Za-z]\w{3,31}", v): raise ValueError("Username CSKH không hợp lệ")
+        return v
+    if isinstance(d, (int, float)):
+        n = parse_money_text(v) if k.startswith(("MIN_", "TX3D_", "WELCOME_BONUS")) else int(v)
+        if n is None or n < (0 if k.startswith("WELCOME") else 1): raise ValueError("Số không hợp lệ")
+        return int(n)
+    if k.endswith(("LINK", "URL")) and not v.startswith("https://"): raise ValueError("Link phải bắt đầu bằng https://")
+    if not v: raise ValueError("Không được để trống")
+    return v
+
+async def cz_api_set(request):
+    s = _cz_owner(request, True)
+    b = await _awp_body(request)
+    kind, k = str(b.get("kind", "")), str(b.get("k", ""))
+    reset = bool(b.get("reset"))
+    v, icon = str(b.get("v", "")).strip(), str(b.get("i", "")).strip()
+    try:
+        if kind == "all":
+            _CZ_BTN.clear(); _CZ_EMO.clear(); globals().update(_CZ_DEF)
+            for x in ("cz_btn", "cz_emo", "cz_cfg"): _cz_save(x, {})
+        elif kind == "cfg" and k in _CZ_DEF:
+            cfg = _cz_load("cz_cfg")
+            if reset: cfg.pop(k, None); globals()[k] = _CZ_DEF[k]
+            else: cfg[k] = globals()[k] = _cz_value(k, v)
+            _cz_save("cz_cfg", cfg)
+        elif kind == "btn" and k in _CZ_SEEN:
+            if reset or (not v and not icon): _CZ_BTN.pop(k, None)
+            else:
+                if len(v) > 64: raise ValueError("Chữ nút tối đa 64 ký tự")
+                if v and v.count("{n}") != k.count("{n}"): raise ValueError("Giữ đủ số lượng {n} như chữ gốc")
+                if v and _CZ_SEEN[k]["r"] and any(o != k and (o == v or _CZ_BTN.get(o, {}).get("t") == v) for o, x in _CZ_SEEN.items() if x["r"]):
+                    raise ValueError("Trùng với nút bàn phím khác")
+                await _cz_check_id(icon)
+                _CZ_BTN[k] = {"t": v, "i": icon}
+            _cz_save("cz_btn", _CZ_BTN)
+        elif kind == "emo":
+            if reset or not v: _CZ_EMO.pop(k, None)
+            else:
+                await _cz_check_id(v); _CZ_EMO[k] = v
+            _cz_save("cz_emo", _CZ_EMO)
+        else:
+            raise ValueError("Yêu cầu không hợp lệ")
+    except Exception as e:
+        return _aw_json({"err": str(e)}, 400)
+    _aw_log(s["user"], "TUY_BIEN", f"{kind} {k} reset={reset} {v} {icon}", _aw_ip(request))
+    return _aw_json({"ok": True})
+
+_CZ_JS = r"""
+async function vCustom(){
+  var d=await api('custom');
+  function row(kind,x,title,inputs){return '<div class="item czr" data-s="'+esc((title+' '+(x.t||x.v||'')).toLowerCase())+'" data-kind="'+kind+'" data-k="'+esc(x.k)+'"><b>'+esc(title)+'</b><br>'+inputs+' <button class="czs">Lưu</button> <button class="czd">Mặc định</button></div>';}
+  function inp(c,val,ph){return '<input class="'+c+'" value="'+esc(val)+'" placeholder="'+esc(ph)+'">';}
+  view.innerHTML='<button id="czall">Đặt TẤT CẢ về mặc định</button> <input id="czq" placeholder="Tìm nút / emoji...">'+
+   '<h3>Cài đặt</h3>'+d.cfg.map(function(x){return row('cfg',x,x.l,inp('v',x.v,'mặc định: '+x.d));}).join('')+
+   '<h3>Chữ và icon nút bấm</h3>'+d.btn.map(function(x){return row('btn',x,x.k+(x.r?' (menu)':''),inp('v',x.t,'chữ mới')+inp('i',x.i,'ID emoji, gốc: '+(x.d||'không có')));}).join('')+
+   '<h3>Thay ID emoji (toàn bot)</h3>'+d.emo.map(function(x){return row('emo',x,x.e+' '+x.k,inp('v',x.v,'ID emoji mới'));}).join('');
+  async function send(body){try{await post('custom',body);}catch(e){toast(e.message);return false;}toast('Đã lưu');return true;}
+  view.querySelectorAll('.czr').forEach(function(el){
+    function go(reset){var v=el.querySelector('.v'),i=el.querySelector('.i');
+      send({kind:el.dataset.kind,k:el.dataset.k,v:v.value,i:i?i.value:'',reset:reset}).then(function(ok){if(ok&&reset)vCustom();});}
+    el.querySelector('.czs').onclick=function(){go(false);};
+    el.querySelector('.czd').onclick=function(){go(true);};
+  });
+  document.getElementById('czall').onclick=function(){if(confirm('Đặt toàn bộ cài đặt, nút, emoji về mặc định?'))send({kind:'all'}).then(vCustom);};
+  document.getElementById('czq').oninput=function(){var q=this.value.toLowerCase();view.querySelectorAll('.czr').forEach(function(e){e.style.display=e.dataset.s.indexOf(q)<0?'none':'';});};
+}
+"""
+for _old, _new in (("['log','Nhật ký'],", "['log','Nhật ký'],['custom','Tuỳ biến bot'],"), ("log:vLog", "log:vLog,custom:vCustom"),
+                   ("document.getElementById('out').onclick=", _CZ_JS + "\ndocument.getElementById('out').onclick=")):
+    if _old not in _AW_JS: print(f"[tuỳ biến] CẢNH BÁO: thiếu đoạn {_old}")
+    _AW_JS = _AW_JS.replace(_old, _new, 1)
+
 
 
 async def start_webhook_server():
@@ -18087,6 +18321,8 @@ async def main():
                ("NOTICE_BOT_TOKEN", NOTICE_BOT_TOKEN), ("STATS_BOT_TOKEN", STATS_BOT_TOKEN)) if not value]
     if missing:
         raise RuntimeError("Thiếu biến môi trường: " + ", ".join(missing) + ". Không hardcode token vào mã nguồn.")
+
+    application.add_handler(TypeHandler(Update, _cz_rewrite), group=-103)
 
     # Khởi tạo bot có retry: Telegram chậm tạm thời sẽ không làm bot dừng ngay.
     await _telegram_startup_call(
