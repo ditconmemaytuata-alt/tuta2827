@@ -857,6 +857,15 @@ CREATE TABLE IF NOT EXISTS user_payout_accounts (
 """)
 query("ALTER TABLE user_payout_accounts ALTER COLUMN qr_file_id DROP NOT NULL")
 query("CREATE INDEX IF NOT EXISTS idx_user_payout_accounts_user ON user_payout_accounts(user_id)")
+# Ràng buộc cũ (chỉ cho 1 tài khoản/user) làm lỗi "duplicate key ... uq_user_payout_accounts_one_per_user" -> bỏ đi.
+query("ALTER TABLE user_payout_accounts DROP CONSTRAINT IF EXISTS uq_user_payout_accounts_one_per_user")
+query("DROP INDEX IF EXISTS uq_user_payout_accounts_one_per_user")
+# Ai đã có STK trong bảng users mà chưa có trong user_payout_accounts thì lưu vào (chạy mỗi lần khởi động, không trùng).
+query("""INSERT INTO user_payout_accounts (user_id, method, bank_code, account_number, account_name, qr_file_id, is_default)
+         SELECT u.user_id, 'BANKING', u.bank, u.stk, COALESCE(NULLIF(u.name, ''), 'CHUA RO TEN'), NULL, TRUE
+         FROM users u
+         WHERE u.bank IS NOT NULL AND u.bank <> '' AND u.stk IS NOT NULL AND u.stk <> ''
+           AND NOT EXISTS (SELECT 1 FROM user_payout_accounts p WHERE p.user_id = u.user_id)""")
 
 query("""
 CREATE TABLE IF NOT EXISTS banned_admin_commands (
@@ -1897,7 +1906,7 @@ def deposit_menu_content(uid):
     """Menu chọn mệnh giá nạp (dùng cho nút NẠP TIỀN và nút đổi mệnh giá)."""
     kb = InlineKeyboardMarkup([
         [btn("10.000đ", "💰", "dep_10000"), btn("20.000đ", "💰", "dep_20000"), btn("30.000đ", "💰", "dep_30000")],
-        [btn("50.000đ · NẠP NHANH", "💰", "dep_50000"), btn("100.000đ", "💰", "dep_100000"), btn("200.000đ", "💰", "dep_200000")],
+        [btn("50.000đ", "⚡", "dep_50000"), btn("100.000đ", "💰", "dep_100000"), btn("200.000đ", "💰", "dep_200000")],
         [btn("500.000đ", "💰", "dep_500000"), btn("1.000.000đ", "💰", "dep_1000000"), btn("2.000.000đ", "💰", "dep_2000000")],
         [btn("5.000.000đ", "💰", "dep_5000000"), btn("10.000.000đ", "💰", "dep_10000000"), btn("20.000.000đ", "💰", "dep_20000000")],
         [btn("Hỗ Trợ", "🔔", "dep_support")]
@@ -5066,29 +5075,117 @@ async def fan_baodanh(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         report += "➡️ Hãy quay lại gửi /baodanh mỗi ngày để đủ 7 ngày liên tiếp."
     return await msg.reply_text(report, parse_mode=ParseMode.HTML)
 
+_START_PHOTO_FID = {}          # chữ ký ảnh -> file_id Telegram (gửi bằng file_id thì không phải upload lại)
+_START_PHOTO_WARMING = [False]
+
+def _start_photo_sig():
+    path = _find_image(START_IMAGE)
+    if not path:
+        return None, None
+    try:
+        return path, f"{os.path.basename(path)}:{os.path.getsize(path)}"
+    except Exception:
+        return path, os.path.basename(path)
+
+async def _start_photo_cached_fid(sig):
+    fid = _START_PHOTO_FID.get(sig)
+    if fid:
+        return fid
+    raw = await asyncio.to_thread(get_setting, "start_photo_fid", "")
+    if raw and raw.startswith(sig + "|"):
+        fid = raw.split("|", 1)[1]
+        _START_PHOTO_FID[sig] = fid
+        return fid
+    return None
+
+async def _start_photo_upload(send_fn, path, sig, caption, markup):
+    """Upload ảnh từ file (chậm), lưu file_id để các lần sau gửi tức thì."""
+    with open(path, "rb") as _f:
+        data = _f.read()
+    sent = await send_fn(photo=data, caption=caption, reply_markup=markup, parse_mode=ParseMode.HTML,
+                         write_timeout=60, read_timeout=60, connect_timeout=20)
+    try:
+        fid = sent.photo[-1].file_id
+        _START_PHOTO_FID[sig] = fid
+        await asyncio.to_thread(set_setting, "start_photo_fid", f"{sig}|{fid}")
+    except Exception as e:
+        print("start photo cache error:", e)
+    return sent
+
+async def _warm_start_photo(bot):
+    """Chạy nền: gửi ảnh /start cho admin đầu tiên để lấy file_id rồi xoá tin đó."""
+    if _START_PHOTO_WARMING[0]:
+        return
+    _START_PHOTO_WARMING[0] = True
+    try:
+        path, sig = _start_photo_sig()
+        if not path or await _start_photo_cached_fid(sig):
+            return
+        for _ in range(3):
+            try:
+                sent = await _start_photo_upload(
+                    lambda **kw: bot.send_photo(chat_id=ADMIN_IDS[0], **kw), path, sig, "cache", None)
+                try:
+                    await bot.delete_message(ADMIN_IDS[0], sent.message_id)
+                except Exception:
+                    pass
+                return
+            except Exception as e:
+                print("warm start photo error:", e)
+                await asyncio.sleep(5)
+    finally:
+        _START_PHOTO_WARMING[0] = False
+
+async def _send_start_photo(msg, caption, menu, bot, is_admin):
+    """Gửi ảnh /start. Có file_id => gửi ngay. Chưa có => admin upload thẳng, user thường nhận chữ ngay
+    (không bắt chờ) còn ảnh được nạp ngầm cho lần sau."""
+    path, sig = _start_photo_sig()
+    if not path:
+        return False
+    fid = await _start_photo_cached_fid(sig)
+    if fid:
+        try:
+            await msg.reply_photo(photo=fid, caption=caption, reply_markup=menu, parse_mode=ParseMode.HTML,
+                                  write_timeout=15, read_timeout=15)
+            return True
+        except Exception as e:
+            print("start photo (file_id) error:", e)
+            _START_PHOTO_FID.pop(sig, None)
+            await asyncio.to_thread(set_setting, "start_photo_fid", "")
+    if is_admin:
+        try:
+            await _start_photo_upload(msg.reply_photo, path, sig, caption, menu)
+            return True
+        except Exception as e:
+            print("start photo error:", e)
+            return False
+    asyncio.create_task(_warm_start_photo(bot))
+    return False
+
 async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     # Menu chính chỉ hiển thị trong chat riêng; /start ở nhóm được bỏ qua.
     chat = update.effective_chat
     if not chat or chat.type != "private":
         return
     uid = update.effective_user.id
-    if is_banned(uid):
+    ctx.user_data.pop("payout_link", None)   # /start luôn thoát bước liên kết đang dở
+    if await asyncio.to_thread(is_banned, uid):
         return
-    if is_total_maintenance() and uid not in ADMIN_IDS:
+    if await asyncio.to_thread(is_total_maintenance) and uid not in ADMIN_IDS:
         await update.effective_message.reply_text(
             f'{ce("⚡")} <b>HỆ THỐNG ĐANG BẢO TRÌ TOÀN BỘ</b>\n\nVui lòng quay lại sau ít phút!',
             parse_mode=ParseMode.HTML)
         return
-    if is_system_maintenance() and uid not in ADMIN_IDS:
+    if await asyncio.to_thread(is_system_maintenance) and uid not in ADMIN_IDS:
         await update.effective_message.reply_text(
             f'{ce("⚡")} <b>HỆ THỐNG ĐANG BẢO TRÌ</b>\n\nVui lòng quay lại sau ít phút!',
             parse_mode=ParseMode.HTML)
         return
-    _chk = query("SELECT 1 FROM users WHERE user_id=%s", (uid,))
+    _chk = await asyncio.to_thread(query, "SELECT 1 FROM users WHERE user_id=%s", (uid,))
     is_new_user = (_chk is not None and len(_chk) == 0)
-    get_user(uid)
+    await asyncio.to_thread(get_user, uid)
     if is_new_user:
-        _given = grant_welcome_bonus(uid)
+        _given = await asyncio.to_thread(grant_welcome_bonus, uid)
         if _given:
             _wg = (f'{ce("🎯")} Yêu cầu cược: <code>x{WELCOME_WAGER_MULT}</code> vòng (<code>{fmt_money(int(get_balance(uid) * WELCOME_WAGER_MULT))}đ</code>) mới được rút.\n'
                    if WELCOME_WAGER_MULT > 0 else '')
@@ -5159,16 +5256,7 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         f'{ce("💬")} Tham gia Nhóm giao lưu để nhận giftcode hằng ngày\n'
         f'{GROUP_GIAOLUU_LINK}'
     )
-    _img_path = _find_image(START_IMAGE)
-    _sent = False
-    if _img_path:
-        try:
-            with open(_img_path, "rb") as _f:
-                await update.effective_message.reply_photo(
-                    photo=_f, caption=start_caption, reply_markup=menu, parse_mode=ParseMode.HTML)
-            _sent = True
-        except Exception as e:
-            print("start photo error:", e)
+    _sent = await _send_start_photo(update.effective_message, start_caption, menu, ctx.bot, uid in ADMIN_IDS)
     if not _sent:
         await update.effective_message.reply_text(
             start_caption, reply_markup=menu, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
@@ -5194,8 +5282,7 @@ def payout_limit_text(method):
 async def show_withdraw_methods(message):
     kb = InlineKeyboardMarkup([
         [btn_id("BANKING", "5332455502917949981", callback_data="payout:withdraw:BANKING")],
-        [btn_id("MOMO", "5197161121106123533", callback_data="payout:withdraw:MOMO"),
-         btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:withdraw:ZALOPAY")]
+        [btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:withdraw:ZALOPAY")]
     ])
     return await message.reply_text(
         f'{ce("💸")} <b>CHỌN PHƯƠNG THỨC RÚT TIỀN</b>\n\n'
@@ -5216,14 +5303,13 @@ async def lien_ket(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     ctx.user_data["payout_link"] = {"stage": "method"}
     kb = InlineKeyboardMarkup([
         [btn_id("BANKING", "5332455502917949981", callback_data="payout:method:BANKING")],
-        [btn_id("MOMO", "5197161121106123533", callback_data="payout:method:MOMO"),
-         btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:method:ZALOPAY")],
+        [btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:method:ZALOPAY")],
         [btn("Hủy", "❌", callback_data="payout:cancel")]
     ])
     return await update.effective_message.reply_text(
         f'{ce("💳")} <b>LIÊN KẾT TÀI KHOẢN NHẬN TIỀN</b>\n\n'
         'Chọn phương thức nhận tiền. Ở bước cuối, bạn cần gửi ảnh QR tương ứng để Admin quét khi xử lý lệnh rút.\n'
-        f'{ce("📌")} Mỗi phương thức (Banking / MoMo / ZaloPay) liên kết tối đa <b>{MAX_PAYOUT_PER_METHOD}</b> tài khoản.',
+        f'{ce("📌")} Mỗi phương thức (Banking / ZaloPay) liên kết tối đa <b>{MAX_PAYOUT_PER_METHOD}</b> tài khoản.',
         reply_markup=kb, parse_mode=ParseMode.HTML
     )
 
@@ -5231,8 +5317,7 @@ async def lien_ket(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 async def lien_ket_from_callback(q, ctx):
     kb = InlineKeyboardMarkup([
         [btn_id("BANKING", "5332455502917949981", callback_data="payout:method:BANKING")],
-        [btn_id("MOMO", "5197161121106123533", callback_data="payout:method:MOMO"),
-         btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:method:ZALOPAY")],
+        [btn_id("ZALOPAY", "5445353829304387411", callback_data="payout:method:ZALOPAY")],
         [btn("Hủy", "❌", callback_data="payout:cancel")]
     ])
     return await q.message.reply_text(
@@ -5246,7 +5331,7 @@ async def payout_link_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     data = q.data or ""
     if data.startswith("payout:withdraw:"):
         method = data.rsplit(":", 1)[1]
-        if method not in ("BANKING", "MOMO", "ZALOPAY"):
+        if method not in ("BANKING", "ZALOPAY"):
             return await q.answer("Phương thức không hợp lệ.", show_alert=True)
         channel_key = {"MOMO": "mt_rut_momo", "ZALOPAY": "mt_rut_zalopay", "BANKING": "mt_rut_banking"}[method]
         if check_mt(channel_key) and uid not in ADMIN_IDS:
@@ -5302,7 +5387,7 @@ async def payout_link_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not data.startswith("payout:method:"):
         return
     method = data.split(":")[-1]
-    if method not in ("BANKING", "MOMO", "ZALOPAY"):
+    if method not in ("BANKING", "ZALOPAY"):
         return await q.answer("Phương thức không hợp lệ.", show_alert=True)
     if count_payout_accounts(uid, method) >= MAX_PAYOUT_PER_METHOD:
         ctx.user_data.pop("payout_link", None)
@@ -5310,8 +5395,13 @@ async def payout_link_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     ctx.user_data["payout_link"] = {"stage": "bank" if method == "BANKING" else "number", "method": method}
     await q.answer()
     prompt = "Nhập tên ngân hàng (VD: MB, BIDV, VCB):" if method == "BANKING" else f"Nhập số điện thoại {method}:"
-    return await q.message.reply_text(f'{ce("📝")} {prompt}\n\nGửi /huy để hủy.', parse_mode=ParseMode.HTML)
+    return await q.message.reply_text(f'{ce("📝")} {prompt}', reply_markup=_PAYOUT_CANCEL_KB(), parse_mode=ParseMode.HTML)
 
+
+def _PAYOUT_CANCEL_KB():
+    return InlineKeyboardMarkup([[btn("Hủy", "❌", callback_data="payout:cancel")]])
+
+_PAYOUT_MENU_TEXTS = {"GAME", "VÍ THÔNG TIN", "NẠP", "RÚT", "GIỚI THIỆU", "ĐUA TOP", "SỰ KIỆN", "ADMIN"}
 
 async def payout_link_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     state = ctx.user_data.get("payout_link")
@@ -5319,6 +5409,10 @@ async def payout_link_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not state or not msg or not msg.text or update.effective_chat.type != "private":
         return
     value = msg.text.strip()
+    # Bấm lệnh khác (/start, /nap...) hoặc nút menu giữa chừng => tự thoát khỏi bước liên kết, không bị kẹt.
+    if (value.startswith("/") and value.lower().split("@")[0] not in ("/huy",)) or value.upper() in _PAYOUT_MENU_TEXTS:
+        ctx.user_data.pop("payout_link", None)
+        return
     if value.lower() in ("/huy", "huy", "hủy", "cancel"):
         ctx.user_data.pop("payout_link", None)
         await msg.reply_text(f'{ce("❌")} Đã hủy liên kết.', parse_mode=ParseMode.HTML)
@@ -5326,11 +5420,11 @@ async def payout_link_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     stage = state.get("stage")
     if stage == "bank":
         if len(value) > 40:
-            await msg.reply_text("Tên ngân hàng quá dài, vui lòng nhập lại.")
+            await msg.reply_text("Tên ngân hàng quá dài, vui lòng nhập lại.", reply_markup=_PAYOUT_CANCEL_KB())
             raise ApplicationHandlerStop
         state["bank_code"] = value.upper()
         state["stage"] = "number"
-        await msg.reply_text("Nhập số tài khoản ngân hàng:")
+        await msg.reply_text("Nhập số tài khoản ngân hàng:", reply_markup=_PAYOUT_CANCEL_KB())
         raise ApplicationHandlerStop
     if stage == "number":
         compact = re.sub(r"\s+", "", value)
@@ -5339,7 +5433,7 @@ async def payout_link_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             raise ApplicationHandlerStop
         state["account_number"] = compact
         state["stage"] = "name"
-        await msg.reply_text("Nhập chính xác tên chủ tài khoản/chủ ví:")
+        await msg.reply_text("Nhập chính xác tên chủ tài khoản/chủ ví:", reply_markup=_PAYOUT_CANCEL_KB())
         raise ApplicationHandlerStop
     if stage == "name":
         if len(value) < 2 or len(value) > 80:
@@ -5386,6 +5480,7 @@ async def payout_link_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             f'{ce("🖼")} <b>BƯỚC CUỐI: GỬI ẢNH QR</b>\n\n'
             'Gửi ảnh QR nhận tiền của đúng tài khoản vừa nhập (gửi dạng ẢNH, không gửi đường link). '
             'Bot sẽ lưu ảnh và gửi cho Admin cùng yêu cầu rút tiền.',
+            reply_markup=_PAYOUT_CANCEL_KB(),
             parse_mode=ParseMode.HTML
         )
         raise ApplicationHandlerStop
@@ -18433,6 +18528,7 @@ async def main():
             f"BOT_TOKEN không thuộc @{BOT_USERNAME}; token hiện tại thuộc @{_identity.username}. "
             "Đã dừng để không ghi đè danh sách lệnh của bot khác."
         )
+    asyncio.create_task(_warm_start_photo(application.bot))
     dice_bot = Bot(token=DICE_BOT_TOKEN, request=HTTPXRequest(connection_pool_size=8))
     _notice_bot = Bot(token=NOTICE_BOT_TOKEN, request=HTTPXRequest(connection_pool_size=8))
     _stats_application = (ApplicationBuilder().token(STATS_BOT_TOKEN)
