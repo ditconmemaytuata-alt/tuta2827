@@ -21,7 +21,7 @@ import pytz
 from telegram import (Bot, Update, InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton, InputMediaPhoto, WebAppInfo, ChatPermissions, BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats, ForceReply)
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, ContextTypes, filters, CallbackQueryHandler, ApplicationHandlerStop, TypeHandler
 from telegram.constants import ParseMode
-from telegram.error import RetryAfter, TimedOut, NetworkError
+from telegram.error import RetryAfter, TimedOut, NetworkError, BadRequest
 from telegram.request import HTTPXRequest
 import aiohttp
 from aiohttp import web
@@ -4995,19 +4995,20 @@ def _fan_guide_text(uid, chat, has_photo):
 
 async def _fan_send_guide(ctx, uid, msg):
     try:
-        chat = await ctx.bot.get_chat(uid)
-        photos = await ctx.bot.get_user_profile_photos(uid, limit=1)
+        chat, photos = await asyncio.gather(
+            ctx.bot.get_chat(uid), ctx.bot.get_user_profile_photos(uid, limit=1))
         has_photo = bool(photos and photos.total_count > 0)
     except Exception:
         return await msg.reply_text("Bot chưa kiểm tra được hồ sơ Telegram. Bạn hãy thử lại sau.")
     text = _fan_guide_text(uid, chat, has_photo)
-    path = _find_image(FAN_PROMO_IMAGE)
-    if path:
-        try:
-            with open(path, "rb") as f:
-                return await msg.reply_photo(photo=f, caption=text[:1024], parse_mode=ParseMode.HTML)
-        except Exception as e:
-            print("fan guide photo error:", e)
+    # Telegram giới hạn chú thích ảnh 1024 ký tự (không tính thẻ HTML); dài hơn thì gửi tách.
+    fits = len(html.unescape(re.sub(r"<[^>]+>", "", text)).encode("utf-16-le")) // 2 <= 1024
+    try:
+        kw = {"caption": text, "parse_mode": ParseMode.HTML} if fits else {}
+        if await _send_cached_photo(msg.reply_photo, "fan", FAN_PROMO_IMAGE, **kw) and fits:
+            return
+    except Exception as e:
+        print("fan guide photo error:", e)
     return await msg.reply_text(text, parse_mode=ParseMode.HTML)
 
 async def fan_baodanh(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -5027,8 +5028,8 @@ async def fan_baodanh(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         _st = _fan_streak(uid)
         return await msg.reply_text(f"✅ Bạn đã báo danh hôm nay rồi.\n📅 Chuỗi điểm danh: {_st}/7 ngày. Hãy quay lại vào ngày mai nhé!")
     try:
-        chat = await ctx.bot.get_chat(uid)
-        photos = await ctx.bot.get_user_profile_photos(uid, limit=1)
+        chat, photos = await asyncio.gather(
+            ctx.bot.get_chat(uid), ctx.bot.get_user_profile_photos(uid, limit=1))
         has_photo = bool(photos and photos.total_count > 0)
     except Exception as e:
         return await msg.reply_text("Bot chưa kiểm tra được hồ sơ Telegram. Bạn hãy thử lại sau.")
@@ -5075,92 +5076,106 @@ async def fan_baodanh(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         report += "➡️ Hãy quay lại gửi /baodanh mỗi ngày để đủ 7 ngày liên tiếp."
     return await msg.reply_text(report, parse_mode=ParseMode.HTML)
 
-_START_PHOTO_FID = {}          # chữ ký ảnh -> file_id Telegram (gửi bằng file_id thì không phải upload lại)
-_START_PHOTO_WARMING = [False]
+# ================= KHO ẢNH: lưu ảnh + file_id trong database, cache trong RAM =================
+query("CREATE TABLE IF NOT EXISTS photo_cache (key TEXT PRIMARY KEY, sig TEXT, file_id TEXT, data BYTEA)")
+_PHOTOS = {}                   # key -> {"sig", "fid", "data"}
+_PHOTO_LOCKS = {}              # tránh nhiều người cùng upload 1 ảnh
 
-def _start_photo_sig():
-    path = _find_image(START_IMAGE)
-    if not path:
-        return None, None
+def _shrink_image(raw):
+    """Nén ảnh (cạnh dài tối đa 1280px, JPEG) để upload nhanh. Không có Pillow thì giữ nguyên."""
     try:
-        return path, f"{os.path.basename(path)}:{os.path.getsize(path)}"
-    except Exception:
-        return path, os.path.basename(path)
-
-async def _start_photo_cached_fid(sig):
-    fid = _START_PHOTO_FID.get(sig)
-    if fid:
-        return fid
-    raw = await asyncio.to_thread(get_setting, "start_photo_fid", "")
-    if raw and raw.startswith(sig + "|"):
-        fid = raw.split("|", 1)[1]
-        _START_PHOTO_FID[sig] = fid
-        return fid
-    return None
-
-async def _start_photo_upload(send_fn, path, sig, caption, markup):
-    """Upload ảnh từ file (chậm), lưu file_id để các lần sau gửi tức thì."""
-    with open(path, "rb") as _f:
-        data = _f.read()
-    sent = await send_fn(photo=data, caption=caption, reply_markup=markup, parse_mode=ParseMode.HTML,
-                         write_timeout=60, read_timeout=60, connect_timeout=20)
-    try:
-        fid = sent.photo[-1].file_id
-        _START_PHOTO_FID[sig] = fid
-        await asyncio.to_thread(set_setting, "start_photo_fid", f"{sig}|{fid}")
+        from PIL import Image
+        img = Image.open(BytesIO(raw)).convert("RGB")
+        img.thumbnail((1280, 1280))
+        out = BytesIO()
+        img.save(out, "JPEG", quality=85, optimize=True)
+        small = out.getvalue()
+        return small if len(small) < len(raw) else raw
     except Exception as e:
-        print("start photo cache error:", e)
-    return sent
+        print("shrink image error:", e)
+        return raw
 
-async def _warm_start_photo(bot):
-    """Chạy nền: gửi ảnh /start cho admin đầu tiên để lấy file_id rồi xoá tin đó."""
-    if _START_PHOTO_WARMING[0]:
-        return
-    _START_PHOTO_WARMING[0] = True
-    try:
-        path, sig = _start_photo_sig()
-        if not path or await _start_photo_cached_fid(sig):
-            return
-        for _ in range(3):
-            try:
-                sent = await _start_photo_upload(
-                    lambda **kw: bot.send_photo(chat_id=ADMIN_IDS[0], **kw), path, sig, "cache", None)
-                try:
-                    await bot.delete_message(ADMIN_IDS[0], sent.message_id)
-                except Exception:
-                    pass
-                return
-            except Exception as e:
-                print("warm start photo error:", e)
-                await asyncio.sleep(5)
-    finally:
-        _START_PHOTO_WARMING[0] = False
+def _load_photo(key, filename):
+    """Nạp 1 lần lúc khởi động: lấy từ DB; file ảnh mới/đổi thì ghi lại DB."""
+    rows = query("SELECT sig, file_id, data FROM photo_cache WHERE key=%s", (key,))
+    item = None
+    if rows:
+        sig, fid, data = rows[0]
+        item = {"sig": sig, "fid": fid, "data": bytes(data) if data is not None else None}
+    path = _find_image(filename)
+    if path:
+        with open(path, "rb") as f:
+            raw = f.read()
+        sig = f"{TOKEN.split(':')[0]}:{hashlib.md5(raw).hexdigest()}"
+        if not item or item["sig"] != sig or not item["data"]:
+            item = {"sig": sig, "fid": None, "data": _shrink_image(raw)}
+            query("INSERT INTO photo_cache(key, sig, file_id, data) VALUES(%s,%s,NULL,%s) "
+                  "ON CONFLICT (key) DO UPDATE SET sig=EXCLUDED.sig, file_id=NULL, data=EXCLUDED.data",
+                  (key, sig, psycopg2.Binary(item["data"])))
+    if item:
+        _PHOTOS[key] = item
+    return item
 
-async def _send_start_photo(msg, caption, menu, bot, is_admin):
-    """Gửi ảnh /start. Có file_id => gửi ngay. Chưa có => admin upload thẳng, user thường nhận chữ ngay
-    (không bắt chờ) còn ảnh được nạp ngầm cho lần sau."""
-    path, sig = _start_photo_sig()
-    if not path:
-        return False
-    fid = await _start_photo_cached_fid(sig)
+async def _send_cached_photo(send_fn, key, filename, **kw):
+    """Gửi bằng file_id (tức thì). Chưa có file_id thì upload từ bản lưu trong DB đúng 1 lần."""
+    item = _PHOTOS.get(key)
+    if not item:
+        async with _PHOTO_LOCKS.setdefault(key, asyncio.Lock()):
+            item = _PHOTOS.get(key) or await asyncio.to_thread(_load_photo, key, filename)
+    if not item:
+        return None
+    fid = item["fid"]
     if fid:
         try:
-            await msg.reply_photo(photo=fid, caption=caption, reply_markup=menu, parse_mode=ParseMode.HTML,
-                                  write_timeout=15, read_timeout=15)
-            return True
-        except Exception as e:
-            print("start photo (file_id) error:", e)
-            _START_PHOTO_FID.pop(sig, None)
-            await asyncio.to_thread(set_setting, "start_photo_fid", "")
-    if is_admin:
+            return await send_fn(photo=fid, **kw)
+        except BadRequest as e:
+            if "file" not in str(e).lower():
+                raise
+            if item["fid"] == fid:
+                item["fid"] = None
+    async with _PHOTO_LOCKS.setdefault(key, asyncio.Lock()):
+        if item["fid"]:
+            fid = item["fid"]
+        else:
+            sent = await send_fn(photo=item["data"], write_timeout=60, read_timeout=60,
+                                 connect_timeout=20, **kw)
+            if sent and sent.photo:
+                item["fid"] = sent.photo[-1].file_id
+                await asyncio.to_thread(query, "UPDATE photo_cache SET file_id=%s WHERE key=%s",
+                                        (item["fid"], key))
+            return sent
+    return await send_fn(photo=fid, **kw)
+
+async def _warm_photos(bot):
+    """Chạy nền lúc khởi động: nạp ảnh vào DB/RAM và lấy sẵn file_id."""
+    for key, filename in (("start", START_IMAGE), ("fan", FAN_PROMO_IMAGE)):
         try:
-            await _start_photo_upload(msg.reply_photo, path, sig, caption, menu)
-            return True
+            item = await asyncio.to_thread(_load_photo, key, filename)
+            if not item:
+                print(f"Không tìm thấy ảnh: {filename}")
+                continue
+            if item["fid"]:
+                continue
+            for admin_id in ADMIN_IDS:
+                try:
+                    sent = await _send_cached_photo(
+                        lambda **kw: bot.send_photo(chat_id=admin_id, **kw),
+                        key, filename, disable_notification=True)
+                    await bot.delete_message(admin_id, sent.message_id)
+                    break
+                except Exception as e:
+                    print("warm photo error:", e)
         except Exception as e:
-            print("start photo error:", e)
-            return False
-    asyncio.create_task(_warm_start_photo(bot))
-    return False
+            print("warm photo error:", e)
+
+async def _send_start_photo(msg, caption, menu):
+    try:
+        return bool(await _send_cached_photo(
+            msg.reply_photo, "start", START_IMAGE,
+            caption=caption, reply_markup=menu, parse_mode=ParseMode.HTML))
+    except Exception as e:
+        print("start photo error:", e)
+        return False
 
 async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     # Menu chính chỉ hiển thị trong chat riêng; /start ở nhóm được bỏ qua.
@@ -5256,7 +5271,7 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         f'{ce("💬")} Tham gia Nhóm giao lưu để nhận giftcode hằng ngày\n'
         f'{GROUP_GIAOLUU_LINK}'
     )
-    _sent = await _send_start_photo(update.effective_message, start_caption, menu, ctx.bot, uid in ADMIN_IDS)
+    _sent = await _send_start_photo(update.effective_message, start_caption, menu)
     if not _sent:
         await update.effective_message.reply_text(
             start_caption, reply_markup=menu, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
@@ -9495,7 +9510,8 @@ async def handle_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             query("INSERT INTO fan_enrollments(user_id) VALUES(%s) ON CONFLICT(user_id) DO NOTHING", (uid,))
             # Không cho lịch sử điểm danh trước khi tham gia được tính vào chương trình.
             query("DELETE FROM fan_checkins WHERE user_id=%s", (uid,))
-        return await _fan_send_guide(ctx, uid, q.message)
+        ctx.application.create_task(_fan_send_guide(ctx, uid, q.message))
+        return
 
     if d == "acc_tich_luy":
         await q.answer()
@@ -18270,8 +18286,8 @@ async def fan_menu_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         raise ApplicationHandlerStop
 
 application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, fan_menu_text), group=1)
-application.add_handler(CommandHandler("start", start))
-application.add_handler(CommandHandler("baodanh", fan_baodanh))
+application.add_handler(CommandHandler("start", start, block=False))
+application.add_handler(CommandHandler("baodanh", fan_baodanh, block=False))
 application.add_handler(CommandHandler("lienket", lien_ket))
 application.add_handler(CommandHandler("taikhoan", taikhoan_cmd))
 application.add_handler(CommandHandler("rut", rut))
@@ -18528,7 +18544,7 @@ async def main():
             f"BOT_TOKEN không thuộc @{BOT_USERNAME}; token hiện tại thuộc @{_identity.username}. "
             "Đã dừng để không ghi đè danh sách lệnh của bot khác."
         )
-    asyncio.create_task(_warm_start_photo(application.bot))
+    asyncio.create_task(_warm_photos(application.bot))
     dice_bot = Bot(token=DICE_BOT_TOKEN, request=HTTPXRequest(connection_pool_size=8))
     _notice_bot = Bot(token=NOTICE_BOT_TOKEN, request=HTTPXRequest(connection_pool_size=8))
     _stats_application = (ApplicationBuilder().token(STATS_BOT_TOKEN)
